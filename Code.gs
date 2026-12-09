@@ -73,8 +73,7 @@ function setup() {
 /* ---------- Web app ---------- */
 // GET अनुरोध संभालता है और query parameter से SECRET_TOKEN की जाँच करता है।
 function doGet(e) {
-  var params = (e && e.parameter) ? e.parameter : {};
-  if (!verifyToken_(params.token)) {
+  if (!verifyToken_({ e: e })) {
     return json_({ ok: false, error: 'Unauthorized' });
   }
   return json_({ ok: true, service: 'FEA Student Connect', time: now_() });
@@ -88,7 +87,7 @@ function apiCall(jsonText) {
   } catch (err) {
     return { ok: false, error: 'Invalid JSON' };
   }
-  if (!verifyToken_(p && p.token)) {
+  if (!verifyToken_({ p: p })) {
     return { ok: false, error: 'Unauthorized' };
   }
   return handle_(p);
@@ -109,7 +108,7 @@ function doPost(e) {
     if (!p || typeof p !== 'object') {
       return json_({ ok: false, error: 'Invalid payload' });
     }
-    if (!verifyToken_(p.token)) {
+    if (!verifyToken_({ e: e, p: p })) {
       return json_({ ok: false, error: 'Unauthorized' });
     }
     return json_(handle_(p));
@@ -202,11 +201,28 @@ function migrateConfigToProperties() {
   console.log('Migration complete. Verify values in Project Settings > Script Properties before clearing the config sheet.');
 }
 
+// query parameters या JSON payload से token / secretToken निकालता है।
+function extractToken_(e, p) {
+  var params = (e && e.parameter) ? e.parameter : {};
+  var payload = (p && typeof p === 'object') ? p : {};
+  var candidates = [payload.token, payload.secretToken, params.token, params.secretToken];
+  for (var i = 0; i < candidates.length; i++) {
+    if (candidates[i] !== undefined && candidates[i] !== null) {
+      var trimmed = String(candidates[i]).trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return '';
+}
+
 // Script Properties से SECRET_TOKEN मिलाता है।
 function verifyToken_(token) {
-  var expected = getConfig_(PROP_SECRET_TOKEN);
+  var expected = String(getConfig_(PROP_SECRET_TOKEN) || '').trim();
   if (!expected) return false;
-  return String(token || '') === String(expected);
+  if (token && typeof token === 'object') {
+    return extractToken_(token.e, token.p) === expected;
+  }
+  return String(token || '').trim() === expected;
 }
 
 // Script Properties से ADMIN_PIN मिलाता है।
