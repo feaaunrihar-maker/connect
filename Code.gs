@@ -33,6 +33,31 @@ var LANGUAGETOOL_ENDPOINT = '/v2/check';
 var GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/';
 var GEMINI_ENDPOINT = 'v1beta/models/gemini-flash-latest:generateContent';
 
+var LANG_NAMES = {
+  'hi-en': 'simple Hindi and Hinglish (Hindi + English mix)',
+  'hi': 'simple Hindi (Devanagari)',
+  'en': 'simple clear English',
+  'bho': 'warm, respectful Bhojpuri (Ghazipur/Purvanchal style in Devanagari)',
+  'ur': 'simple Urdu',
+  'bn': 'simple Bengali',
+  'mr': 'simple Marathi',
+  'ta': 'simple Tamil',
+  'te': 'simple Telugu',
+  'gu': 'simple Gujarati'
+};
+
+var MYMEMORY_LANG = {
+  'hi-en': 'hi',
+  'hi': 'hi',
+  'bho': 'hi',
+  'ur': 'ur',
+  'bn': 'bn',
+  'mr': 'mr',
+  'ta': 'ta',
+  'te': 'te',
+  'gu': 'gu'
+};
+
 /* ---------- एक बार चलाने वाला setup ---------- */
 // ⚠️ Deletes existing dailyRetention triggers to avoid duplicate runs - verify you don't need any of them.
 // सभी शीट्स, हेडर और दैनिक रिटेंशन ट्रिगर को एक बार सेट करता है।
@@ -71,22 +96,26 @@ function apiCall(jsonText) {
 
 // POST अनुरोध संभालता है, JSON पार्स करता है और SECRET_TOKEN की जाँच करता है।
 function doPost(e) {
-  if (!e || !e.postData || !e.postData.contents) {
-    return json_({ ok: false, error: 'Empty request body' });
-  }
-  var p;
   try {
-    p = JSON.parse(e.postData.contents);
+    if (!e || !e.postData || !e.postData.contents) {
+      return json_({ ok: false, error: 'Empty request body' });
+    }
+    var p;
+    try {
+      p = JSON.parse(e.postData.contents);
+    } catch (err) {
+      return json_({ ok: false, error: 'Invalid JSON' });
+    }
+    if (!p || typeof p !== 'object') {
+      return json_({ ok: false, error: 'Invalid payload' });
+    }
+    if (!verifyToken_(p.token)) {
+      return json_({ ok: false, error: 'Unauthorized' });
+    }
+    return json_(handle_(p));
   } catch (err) {
-    return json_({ ok: false, error: 'Invalid JSON' });
+    return json_({ ok: false, error: String(err) });
   }
-  if (!p || typeof p !== 'object') {
-    return json_({ ok: false, error: 'Invalid payload' });
-  }
-  if (!verifyToken_(p.token)) {
-    return json_({ ok: false, error: 'Unauthorized' });
-  }
-  return json_(handle_(p));
 }
 
 // अनुरोध के action के अनुसार सही हैंडलर, लॉक और rate limit लागू करता है।
@@ -377,7 +406,7 @@ function lookup_(p) {
   var last = day_(s.LastVisit);
   var rawLevel = s.Level;
   var hasLevel = rawLevel !== '' && rawLevel !== null && rawLevel !== undefined && !isNaN(Number(rawLevel));
-  var level = hasLevel ? Number(rawLevel) : 0;
+  var level = hasLevel ? Math.max(0, Math.min(5, Number(rawLevel))) : 0;
   var lastTest = day_(s.LastTest);
   var needsTest = !hasLevel || !lastTest || daysBetween_(lastTest, t) > 28;
   var recent = [];
@@ -406,35 +435,41 @@ function lookup_(p) {
 
 // नए छात्र को पंजीकृत करता है या मौजूदा छात्र का डेटा लौटाता है।
 function register_(p) {
-  var name = cap_(p.name, 80);
-  var mob = normMobile(p.mobile);
-  if (!name || mob.length !== 10) return { ok: false, error: 'name/mobile' };
-  var existing = findStudent_({ mobile: mob });
-  if (existing) return lookup_({ mobile: mob });
-  var sh = sheet_('Students');
-  appendObj_(sh, {
-    ID: 'S' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmmss'),
-    Name: name,
-    Mobile: mob,
-    Batch: cap_(p.batch, 40),
-    "Father's Name": cap_(p.fatherName, 80),
-    'Fav Food': cap_(p.favFood, 60),
-    'Fav Colour': cap_(p.favColour, 40),
-    DOB: cap_(p.dob, 20),
-    Address: cap_(p.address, 200),
-    School: cap_(p.school, 120),
-    Salt: cap_(p.salt, 64),
-    SecA1Hash: cap_(p.secA1Hash, 128),
-    SecA2Hash: cap_(p.secA2Hash, 128),
-    SecA3Hash: cap_(p.secA3Hash, 128),
-    JoinDate: today_(),
-    Streak: 0,
-    Points: 0,
-    Risk: 'Low',
-    CallToday: '',
-    MoodStreak: 0
-  });
-  return lookup_({ mobile: mob });
+  try {
+    var name = cap_(p.name, 80);
+    var mob = normMobile(p.mobile);
+    if (!name || mob.length !== 10) {
+      return { ok: false, error: 'कृपया पूरा नाम और 10 अंकों का मोबाइल नंबर भरें।' };
+    }
+    var existing = findStudent_({ mobile: mob });
+    if (existing) return lookup_({ mobile: mob });
+    var sh = sheet_('Students');
+    appendObj_(sh, {
+      ID: 'S' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmmss'),
+      Name: name,
+      Mobile: mob,
+      Batch: cap_(p.batch, 40),
+      "Father's Name": cap_(p.fatherName, 80),
+      'Fav Food': cap_(p.favFood, 60),
+      'Fav Colour': cap_(p.favColour, 40),
+      DOB: cap_(p.dob, 20),
+      Address: cap_(p.address, 200),
+      School: cap_(p.school, 120),
+      Salt: cap_(p.salt, 64),
+      SecA1Hash: cap_(p.secA1Hash, 128),
+      SecA2Hash: cap_(p.secA2Hash, 128),
+      SecA3Hash: cap_(p.secA3Hash, 128),
+      JoinDate: today_(),
+      Streak: 0,
+      Points: 0,
+      Risk: 'Low',
+      CallToday: '',
+      MoodStreak: 0
+    });
+    return lookup_({ mobile: mob });
+  } catch (err) {
+    return { ok: false, error: 'पंजीकरण में त्रुटि: ' + String(err) };
+  }
 }
 
 // नाम, पिता के नाम, जन्म तिथि और सुरक्षा उत्तरों से खाता सत्यापित कर नया मोबाइल नंबर अपडेट करता है।
@@ -529,7 +564,7 @@ function saveTest_(p) {
   return { ok: true, level: lvl };
 }
 
-// पाठ पूरा होने पर प्रगति दर्ज करता है और अंक जोड़ता है।
+// पाठ पूरा होने पर प्रगति दर्ज करता है, हाल का पाठ सहेजता है, और स्तरोन्नति अपडेट करता है।
 function saveProgress_(p) {
   var f = findStudent_(p);
   if (!f) return { ok: false, error: 'student not found' };
@@ -537,13 +572,14 @@ function saveProgress_(p) {
   if (!lesson) return { ok: false, error: 'lesson required' };
   var score = Math.max(0, Math.min(10, Number(p.score) || 0));
   var minutes = Math.max(0, Math.min(180, Number(p.minutes) || 0));
+  var curLevel = Math.max(0, Math.min(5, Number(f.s.Level) || 0));
   var progSh = sheet_('Progress');
   var t = today_();
   var alreadyToday = readAll_(progSh).some(function (r) {
     return String(r.ID) === String(f.s.ID) && String(r.Lesson) === lesson && day_(r.Timestamp) === t;
   });
   if (alreadyToday || isDuplicateSubmit_(f.s.ID, 'saveProgress', lesson)) {
-    return { ok: true, points: Number(f.s.Points) || 0, duplicate: true };
+    return { ok: true, points: Number(f.s.Points) || 0, level: curLevel, promoted: false, duplicate: true };
   }
   appendObj_(progSh, {
     Timestamp: now_(), ID: f.s.ID, Name: f.s.Name,
@@ -553,7 +589,25 @@ function saveProgress_(p) {
   var m = cols_(f.sh);
   setCell_(f.sh, f.s._row, 'Points', pts, m);
   setCell_(f.sh, f.s._row, 'LessonsDone', (Number(f.s.LessonsDone) || 0) + 1, m);
-  return { ok: true, points: pts };
+
+  var keep = String(f.s.RecentThemes || '').split(',').filter(function (x) {
+    var a = x.split('@');
+    return a[0] && a[1] && a[0] !== lesson && daysBetween_(a[1], t) <= 14;
+  });
+  keep.push(lesson + '@' + t);
+  setCell_(f.sh, f.s._row, 'RecentThemes', keep.slice(-10).join(','), m);
+
+  var nextLevel = curLevel;
+  var promoted = false;
+  if (p.promotedLevel !== undefined && p.promotedLevel !== null && p.promotedLevel !== '') {
+    var reqLvl = Math.max(0, Math.min(5, Number(p.promotedLevel)));
+    if (!isNaN(reqLvl) && reqLvl > curLevel) {
+      nextLevel = reqLvl;
+      promoted = true;
+      setCell_(f.sh, f.s._row, 'Level', nextLevel, m);
+    }
+  }
+  return { ok: true, points: pts, level: nextLevel, promoted: promoted };
 }
 
 // काउंसलिंग प्रश्न-उत्तर सहेजता है और जोखिम फ्लैग अपडेट करता है।
@@ -578,7 +632,7 @@ function saveCounsel_(p) {
   });
   keep.push(theme + '@' + today_());
   var m = cols_(f.sh);
-  setCell_(f.sh, f.s._row, 'RecentThemes', keep.slice(-7).join(','), m);
+  setCell_(f.sh, f.s._row, 'RecentThemes', keep.slice(-10).join(','), m);
   applyFlag_(f.sh, f.s, flag, m);
   return { ok: true, ack: ack };
 }
@@ -671,8 +725,11 @@ function savePractice_(p) {
   if (!answer) return { ok: false, error: 'answer required' };
   var rawScore = (p.score !== undefined && p.score !== null && p.score !== '') ? Number(p.score) : autoScorePractice_(answer, p.keywords);
   var score = Math.max(0, Math.min(5, isNaN(rawScore) ? 0 : rawScore));
+  var feedback = score >= 4
+    ? 'उत्कृष्ट लेखन! मुख्य शब्द और वाक्य रचना दोनों सटीक हैं। 🌟'
+    : (score >= 3 ? 'अच्छा प्रयास! थोड़े और स्पष्ट शब्दों का उपयोग करें।' : 'अच्छी शुरुआत! मुख्य बिंदुओं को जोड़कर वाक्य फिर से लिखने का अभ्यास करें।');
   if (isDuplicateSubmit_(f.s.ID, 'savePractice', type + ':' + answer.slice(0, 60))) {
-    return { ok: true, duplicate: true, score: score, points: Number(f.s.Points) || 0 };
+    return { ok: true, duplicate: true, score: score, feedback: feedback, points: Number(f.s.Points) || 0 };
   }
   appendObj_(sheet_('Practice'), {
     ID: 'P' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmmss'),
@@ -680,7 +737,7 @@ function savePractice_(p) {
   });
   var pts = (Number(f.s.Points) || 0) + score * 2 + 5;
   setCell_(f.sh, f.s._row, 'Points', pts);
-  return { ok: true, score: score, points: pts };
+  return { ok: true, score: score, feedback: feedback, points: pts };
 }
 
 // कीवर्ड मिलान और वाक्य लंबाई के आधार पर अभ्यास का अनुमानित स्कोर निकालता है।
@@ -878,17 +935,29 @@ function adminSetStudentSecurity(idOrMobile, favFood, favColour, sec3) {
 }
 
 /* ---------- Free AI सुझाव और व्याख्या (Cache + Fallback) ---------- */
+// भाषा कोड को मानक रूप में लाता है।
+function normLang_(lang) {
+  var l = cap_(lang, 10).toLowerCase();
+  return LANG_NAMES[l] ? l : 'hi-en';
+}
+
 // वाक्य सुधार या अनुवाद सुझाव लौटाता है (Cache -> Gemini -> LanguageTool -> MyMemory -> स्थानीय fallback)।
 function aiSuggest_(p) {
   var text = cap_(p.text, 300);
-  var lang = cap_(p.lang, 10) || 'hi';
+  var lang = normLang_(p.lang);
+  var langDesc = LANG_NAMES[lang];
+  var hasLvl = p.level !== undefined && p.level !== null && p.level !== '' && !isNaN(Number(p.level));
+  var level = hasLvl ? Math.max(0, Math.min(5, Number(p.level))) : null;
+  var levelCode = (level !== null && LEVELS[level]) ? LEVELS[level].code : 'A1';
   if (!text) return { ok: false, error: 'text required' };
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'sug_' + Utilities.base64EncodeWebSafe(lang + '|' + text).slice(0, 80);
+  var cacheKey = 'sug_' + Utilities.base64EncodeWebSafe(levelCode + '|' + lang + '|' + text).slice(0, 80);
   var cached = cache.get(cacheKey);
   if (cached) return { ok: true, source: 'cache', suggestion: cached };
 
-  var prompt = 'Correct this English sentence if needed and give 1 short suggestion in simple Hindi (max 2 lines): "' + text + '"';
+  var prompt = level === 0
+    ? 'For an absolute beginner (A0) learner, check this English sentence and give 1 very short tip in ' + langDesc + ' with Roman pronunciation (max 2 lines): "' + text + '"'
+    : 'For a CEFR ' + levelCode + ' learner, check this English sentence and give 1 short constructive suggestion in ' + langDesc + ' (max 2 lines): "' + text + '"';
   var out = callGemini_(prompt);
   var source = 'gemini';
 
@@ -896,43 +965,56 @@ function aiSuggest_(p) {
     out = callLanguageTool_(text);
     source = 'languagetool';
   }
-  if (!out) {
-    out = callMyMemory_(text, 'en|' + (lang === 'en' ? 'hi' : lang));
+  if (!out && MYMEMORY_LANG[lang]) {
+    out = callMyMemory_(text, 'en|' + MYMEMORY_LANG[lang]);
     source = 'mymemory';
   }
   if (!out) {
-    out = localLessonLookup_(text) || 'अच्छा प्रयास! छोटे और स्पष्ट वाक्यों का अभ्यास जारी रखें।';
+    out = localLessonLookup_(text, level) || (lang === 'en'
+      ? 'Good effort! Keep practicing short and clear English sentences.'
+      : 'अच्छा प्रयास! छोटे और स्पष्ट वाक्यों का अभ्यास जारी रखें।');
     source = 'fallback';
   }
   cache.put(cacheKey, out, 21600);
   return { ok: true, source: source, suggestion: out };
 }
 
-// किसी अंग्रेज़ी शब्द या वाक्यांश की सरल हिंदी व्याख्या लौटाता है।
+// किसी अंग्रेज़ी शब्द या वाक्यांश की सरल व्याख्या चुनी गई भाषा में लौटाता है।
 function aiExplain_(p) {
   var word = cap_(p.word, 120);
+  var lang = normLang_(p.lang);
+  var langDesc = LANG_NAMES[lang];
+  var hasLvl = p.level !== undefined && p.level !== null && p.level !== '' && !isNaN(Number(p.level));
+  var level = hasLvl ? Math.max(0, Math.min(5, Number(p.level))) : null;
+  var levelCode = (level !== null && LEVELS[level]) ? LEVELS[level].code : 'A1';
   if (!word) return { ok: false, error: 'word required' };
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'exp_' + Utilities.base64EncodeWebSafe(word.toLowerCase()).slice(0, 80);
+  var cacheKey = 'exp_' + Utilities.base64EncodeWebSafe(levelCode + '|' + lang + '|' + word.toLowerCase()).slice(0, 80);
   var cached = cache.get(cacheKey);
   if (cached) return { ok: true, source: 'cache', explanation: cached };
 
-  var local = localLessonLookup_(word);
-  if (local) {
-    cache.put(cacheKey, local, 21600);
-    return { ok: true, source: 'local', explanation: local };
+  if (lang === 'hi-en' || lang === 'hi') {
+    var local = localLessonLookup_(word, level);
+    if (local) {
+      cache.put(cacheKey, local, 21600);
+      return { ok: true, source: 'local', explanation: local };
+    }
   }
 
-  var prompt = 'Explain the English word/phrase "' + word + '" in very simple Hindi in 1-2 short sentences with 1 easy example.';
+  var prompt = level === 0
+    ? 'Explain the English word/phrase "' + word + '" for an A0 beginner in ' + langDesc + ' with Roman pronunciation in 1-2 short sentences.'
+    : 'Explain the English word/phrase "' + word + '" for a CEFR ' + levelCode + ' learner in ' + langDesc + ' in 1-2 short sentences with 1 easy English example.';
   var out = callGemini_(prompt);
   var source = 'gemini';
 
-  if (!out) {
-    out = callMyMemory_(word, 'en|hi');
+  if (!out && MYMEMORY_LANG[lang]) {
+    out = callMyMemory_(word, 'en|' + MYMEMORY_LANG[lang]);
     source = 'mymemory';
   }
   if (!out) {
-    out = 'इस शब्द का अभ्यास अपने अगले पाठ में शिक्षक के साथ करें।';
+    out = localLessonLookup_(word, level) || (lang === 'en'
+      ? '"' + word + '" is a useful everyday English word. Practice using it in a short sentence.'
+      : 'इस शब्द का अभ्यास अपने अगले पाठ में शिक्षक के साथ करें।');
     source = 'fallback';
   }
   cache.put(cacheKey, out, 21600);
@@ -1008,17 +1090,20 @@ function callMyMemory_(text, langpair) {
 }
 
 // स्थानीय LESSONS सामग्री से मिलते-जुलते वाक्य या शब्द का हिंदी अर्थ खोजता है।
-function localLessonLookup_(query) {
+function localLessonLookup_(query, preferredLevel) {
   var q = String(query || '').trim().toLowerCase();
   if (!q) return '';
   var keys = Object.keys(LESSONS);
+  if (preferredLevel !== null && preferredLevel !== undefined && LESSONS[preferredLevel]) {
+    keys = [String(preferredLevel)].concat(keys.filter(function (k) { return k !== String(preferredLevel); }));
+  }
   for (var i = 0; i < keys.length; i++) {
     var list = LESSONS[keys[i]];
     for (var j = 0; j < list.length; j++) {
       var items = list[j].items || [];
       for (var k = 0; k < items.length; k++) {
         if (items[k].en.toLowerCase().indexOf(q) !== -1) {
-          return items[k].en + ' — ' + items[k].hi;
+          return items[k].en + ' — ' + items[k].hi + (items[k].roman ? ' (' + items[k].roman + ')' : '');
         }
       }
     }
@@ -1119,13 +1204,14 @@ function setting_(key) {
 }
 
 // free API से साथी चैट का उत्तर लाता है; विफल होने पर null लौटाता है।
-function llmReply_(s, profile, hist, next) {
+function llmReply_(s, profile, hist, next, lang) {
   var key = getConfig_(PROP_GROQ_KEY);
   if (!key) return null;
   var url = setting_('API_URL') || 'https://api.groq.com/openai/v1/chat/completions';
   var model = setting_('MODEL') || 'llama-3.3-70b-versatile';
   var t = today_(), last = day_(s.LastVisit);
   var first = String(s.Name || '').trim().split(/\s+/)[0];
+  var langDesc = LANG_NAMES[normLang_(lang)] || LANG_NAMES['hi-en'];
   var levelLabel = (s.Level !== '' && s.Level !== null && s.Level !== undefined && LEVELS[Number(s.Level)])
     ? LEVELS[Number(s.Level)].code
     : 'not tested yet';
@@ -1142,7 +1228,7 @@ function llmReply_(s, profile, hist, next) {
     ? 'Then ask exactly this next question, in your own simple words: "' + next.q + '"'
     : 'Then close the chat warmly in one short sentence and ask no question.';
   var system = 'You are Saathi, a warm, patient friend and spoken-English mentor at FEA, an Indian skills academy. ' +
-    'You are chatting with ' + first + ', an adult Hindi-medium learner. Write in simple Hindi (Devanagari); one short English phrase is fine. ' +
+    'You are chatting with ' + first + ', an adult learner. Write in ' + langDesc + '; one short English phrase is fine. ' +
     'Use at most 2 short sentences plus the question. First react warmly and specifically to what they just said, and use what you already know about them when it fits. ' + task + ' ' +
     'Never lecture, judge or give long advice. Ask only one question. ' +
     'If they mention hardship, family pressure, money, health or wanting to quit, answer with care and say their facilitator will talk with them. ' +
@@ -1192,12 +1278,13 @@ function chat_(p) {
   if (!f) return { ok: false, error: 'student not found' };
   var s = f.s, t = today_();
   var answer = cap_(p.answer, 400);
+  var lang = normLang_(p.lang);
   var next = (p.next && p.next.q) ? { k: cap_(p.next.k, 40), q: cap_(p.next.q, 300) } : null;
   var profile = parseJson_(s.Profile);
   var flag = keywordFlag_(answer);
   var reply = '';
   var out = null;
-  try { out = llmReply_(s, profile, p.hist || [], next); } catch (e) { out = null; }
+  try { out = llmReply_(s, profile, p.hist || [], next, lang); } catch (e) { out = null; }
   if (out && out.reply) {
     reply = out.reply;
     flag = maxFlag_(flag, out.flag);
@@ -1249,7 +1336,7 @@ const TEST = [
   { t:'c1', q:'"Despite the setback, she persevered." — सबसे सटीक हिंदी?', o:['असफलता के बावजूद वह डटी रही','वह असफल हो गई','उसने कोशिश नहीं की'], a:0 }
 ];
 
-/* हर level पर 6-8 lesson, हर lesson 6 वाक्य — यहाँ A0/A1 पूरा, बाकी structure */
+/* हर level पर पाठ, हर पाठ में 6 वाक्य */
 const LESSONS = {
   0: [ /* A0 — रोमन लिपि सहायता के साथ */
     { id:'A0-1', title:'नमस्ते कहना', moral:'सम्मान',
@@ -1355,7 +1442,6 @@ const LESSONS = {
   ]
 };
 
-/* B2/C1 के लिए विशेष अभ्यास — frontend इन्हें सीखने के बाद दिखाएगा */
 const PRACTICE = {
   B2: [
     { type:'rewrite', prompt:'"The project failed." — इसे 2 वाक्यों में विस्तृत करें (औपचारिक रूप)।',
@@ -1375,7 +1461,6 @@ const PRACTICE = {
   ]
 };
 
-/* मूल्य — हर lesson में जुड़ा, साथ में counselling प्रश्न भी */
 const MORALS = {
   'सम्मान':     { q:'आपने किसी का सम्मान कब किया जिससे अच्छा लगा?', flag:'l' },
   'आत्म-सम्मान': { q:'अपने बारे में एक अच्छी बात बताइए।', flag:'l' },
@@ -1386,10 +1471,11 @@ const MORALS = {
   'ज़िम्मेदारी': { q:'आपने कौन सी ज़िम्मेदारी निभाई जो आसान नहीं थी?', flag:'m' },
   'ईमानदारी':   { q:'सच बोलना कब मुश्किल लगा, फिर भी आपने सच बोला?', flag:'m' },
   'साहस':       { q:'डर के बावजूद आपने कब कुछ किया?', flag:'m' },
-  'आत्म-नियंत्रण': { q:'गुस्सा आने पर आप क्या करते हैं?', flag:'m' }
+  'आत्म-नियंत्रण': { q:'गुस्सा आने पर आप क्या करते हैं?', flag:'m' },
+  'सहानुभूति':  { q:'आपने किसी की परेशानी समझकर कब मदद की?', flag:'l' },
+  'नैतिक नेतृत्व': { q:'टीम में सही और निष्पक्ष निर्णय लेना कब ज़रूरी लगा?', flag:'l' }
 };
 
-/* काउंसलिंग — daily mood + हर session में 1 स्थिति */
 const MOODS = [
   { code:'great', label:'😄 बहुत अच्छा', flag:'l' },
   { code:'ok',    label:'🙂 ठीक हूँ',   flag:'l' },
@@ -1549,10 +1635,10 @@ function testEverything() {
     var pa = savePractice_({ id: id, type: 'rewrite', prompt: 'Test prompt', answer: 'I am learning English because it helps me.', keywords: ['learn', 'english'] });
     log('savePractice', !!(pa && pa.ok), pa && pa.ok ? 'score=' + pa.score + ' points=' + pa.points : String(pa && pa.error));
 
-    var sug = aiSuggest_({ id: id, text: 'He go to school.', lang: 'hi' });
+    var sug = aiSuggest_({ id: id, text: 'He go to school.', lang: 'hi-en' });
     log('aiSuggest', !!(sug && sug.ok && sug.suggestion), sug && sug.ok ? 'source=' + sug.source : String(sug && sug.error));
 
-    var exp = aiExplain_({ id: id, word: 'Hello' });
+    var exp = aiExplain_({ id: id, word: 'Hello', lang: 'bho' });
     log('aiExplain', !!(exp && exp.ok && exp.explanation), exp && exp.ok ? 'source=' + exp.source : String(exp && exp.error));
 
     var wk = getWeekly_({ id: id });
