@@ -253,10 +253,10 @@ const CARE = [
 const TOPICS = [
   { k:'goal', q:'आपका सबसे बड़ा लक्ष्य क्या है?', ttl:30, f:'आपने बताया था: "{a}". क्या अब भी वही है?' },
   { k:'family', q:'घर में कौन-कौन हैं?', ttl:45, f:'आपने बताया था: "{a}". अब सब कैसे हैं?' },
-  { k:'routine', q:'आपकी दिनचर्या क्या है?', ttl:14, f:'पहले आपने बताया: "{a}". क्या बदला?' }
+  { k:'routine', q:'आपकी दिनचर्या क्या है?', ttl:14, f:'पहले आपने बताया था: "{a}". क्या बदला?' }
 ];
 
-const PHASES = ['welcome','register','greet','test','warmup','new','counsel','mood','bye','weekly'];
+const PHASES = ['welcome','register','recover','adminSecurity','greet','test','warmup','new','counsel','mood','bye','weekly'];
 const S = {
   phase: 'welcome', stu: null, startTime: Date.now(), busy: false,
   review: { list: [], idx: 0, ok: 0, count: 0 },
@@ -264,7 +264,7 @@ const S = {
   learn: { lesson: null, step: 0, quiz: [], qIdx: 0, qScore: 0, practice: null },
   weekly: { reviews: 0, reviewOk: 0, practice: 0, practiceScore: 0, daysPresent: 0, lessonsThisWeek: 0 },
   risk: null, moodAlert: false, moodMsg: '', sessionPoints: 0, practiceScore: 0,
-  aiOut: '', aiLoading: false
+  aiOut: '', aiLoading: false, adminPin: '', adminStudents: null, adminErr: '', adminMsg: '', adminSearch: ''
 };
 
 /* ---------- Helpers ---------- */
@@ -288,6 +288,27 @@ function shuffle(arr) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
+}
+function makeSalt() {
+  if (window.crypto && crypto.getRandomValues) {
+    const arr = new Uint8Array(16);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+async function sha256Hex(text) {
+  const raw = String(text || '');
+  if (window.crypto && crypto.subtle && window.TextEncoder) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 'fnv_' + (h >>> 0).toString(16).padStart(8, '0');
 }
 function say(text, lang = 'en-IN') {
   if (!window.speechSynthesis) return;
@@ -314,14 +335,15 @@ async function api(action, payload = {}) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, token: CONFIG.SECRET_TOKEN, ...payload })
     });
+    if (!res.ok) return { ok: false, error: 'सर्वर त्रुटि (HTTP ' + res.status + ')' };
     return await res.json();
   } catch (e) {
     const q = store('fea_q') || [];
-    if (!['lookup','aiSuggest','aiExplain','getWeekly','getRisk'].includes(action)) {
+    if (!['lookup','register','registerStudent','recover','recoverAccount','setStudentSecurity','getAllStudents','refreshRisks','aiSuggest','aiExplain','getWeekly','getRisk'].includes(action)) {
       q.push({ action, payload, ts: Date.now(), retries: 0 });
       store('fea_q', q);
     }
-    return { ok: false, offline: true, error: 'ऑफ़लाइन: डेटा सुरक्षित रखा गया है।' };
+    return { ok: false, offline: true, error: 'ऑफ़लाइन या सर्वर से संपर्क नहीं हो पाया।' };
   }
 }
 
@@ -357,7 +379,7 @@ async function flush() {
   store('fea_q', keep);
 }
 
-function demoApi(action, p) {
+async function demoApi(action, p) {
   const db = store('fea_demo_db') || { students: {} };
   const find = () => db.students[p.id] || Object.values(db.students).find(x => x.mobile === String(p.mobile || '').slice(-10));
   if (action === 'lookup') {
@@ -365,16 +387,86 @@ function demoApi(action, p) {
     if (!s) return { ok: true, found: false };
     return { ok: true, found: true, ...s, daysAway: s.lastVisit ? ago(s.lastVisit) : -1 };
   }
-  if (action === 'register') {
+  if (action === 'register' || action === 'registerStudent') {
     const mob = String(p.mobile || '').replace(/\D/g, '').slice(-10);
     const id = 'DEMO_' + mob;
     db.students[id] = {
-      id, firstName: String(p.name || '').trim().split(/\s+/)[0], mobile: mob,
+      id, name: String(p.name || '').trim(), firstName: String(p.name || '').trim().split(/\s+/)[0], mobile: mob,
+      batch: p.batch || CONFIG.BATCH, fatherName: p.fatherName || '',
+      favFood: p.favFood || '', favColour: p.favColour || '', dob: p.dob || '',
+      address: p.address || '', school: p.school || '', salt: p.salt || '',
+      secA1Hash: p.secA1Hash || '', secA2Hash: p.secA2Hash || '', secA3Hash: p.secA3Hash || '',
       level: 0, streak: 0, points: 0, lastVisit: '', needsTest: true,
       lessonsDone: 0, badges: [], lastMood: '', moodStreak: 0, reviewQueue: {}
     };
     store('fea_demo_db', db);
     return { ok: true, found: true, ...db.students[id], daysAway: -1 };
+  }
+  if (action === 'recover' || action === 'recoverAccount') {
+    const name = String(p.name || '').trim().toLowerCase();
+    const father = String(p.fatherName || '').trim().toLowerCase();
+    const dob = String(p.dob || '').trim();
+    const newMob = String(p.newMobile || '').replace(/\D/g, '').slice(-10);
+    const matches = Object.values(db.students).filter(x =>
+      String(x.name || x.firstName || '').trim().toLowerCase() === name &&
+      String(x.fatherName || '').trim().toLowerCase() === father &&
+      String(x.dob || '').trim() === dob
+    );
+    if (!matches.length) return { ok: false, error: 'इस नाम, पिता के नाम और जन्म तिथि से कोई खाता नहीं मिला।' };
+    let target = null;
+    for (const m of matches) {
+      const h1 = await sha256Hex(m.salt + ':' + String(p.favFood || '').trim().toLowerCase());
+      const h2 = await sha256Hex(m.salt + ':' + String(p.favColour || '').trim().toLowerCase());
+      const h3 = await sha256Hex(m.salt + ':' + String(p.sec3 || '').trim().toLowerCase());
+      if (m.salt && h1 === m.secA1Hash && h2 === m.secA2Hash && h3 === m.secA3Hash) {
+        target = m;
+        break;
+      }
+    }
+    if (!target) return { ok: false, error: 'सुरक्षा प्रश्नों के उत्तर मेल नहीं खाते।' };
+    if (Object.values(db.students).some(x => x.id !== target.id && x.mobile === newMob)) {
+      return { ok: false, error: 'यह नया मोबाइल नंबर पहले से किसी अन्य खाते में पंजीकृत है।' };
+    }
+    target.mobile = newMob;
+    store('fea_demo_db', db);
+    return { ok: true, found: true, ...target, daysAway: target.lastVisit ? ago(target.lastVisit) : -1 };
+  }
+  if (action === 'getAllStudents') {
+    if (!String(p.pin || '').trim()) return { ok: false, error: 'Unauthorized' };
+    const list = Object.values(db.students).map(x => ({
+      id: x.id,
+      name: x.name || x.firstName || '',
+      batch: x.batch || CONFIG.BATCH,
+      level: Number(x.level) || 0,
+      streak: Number(x.streak) || 0,
+      points: Number(x.points) || 0,
+      daysAbsent: x.lastVisit ? ago(x.lastVisit) : -1,
+      risk: 'Low',
+      callToday: '',
+      lastMood: x.lastMood || '',
+      moodStreak: Number(x.moodStreak) || 0
+    }));
+    return { ok: true, count: list.length, students: list };
+  }
+  if (action === 'refreshRisks') {
+    if (!String(p.pin || '').trim()) return { ok: false, error: 'Unauthorized' };
+    return { ok: true, refreshedAt: today() };
+  }
+  if (action === 'setStudentSecurity') {
+    if (!String(p.pin || '').trim()) return { ok: false, error: 'Unauthorized' };
+    const target = find();
+    if (!target) return { ok: false, error: 'student not found' };
+    const a1 = String(p.favFood || '').trim();
+    const a2 = String(p.favColour || '').trim();
+    const a3 = String(p.sec3 || '').trim();
+    if (!a1 || !a2 || !a3) return { ok: false, error: 'सभी 3 सुरक्षा उत्तर आवश्यक हैं।' };
+    const salt = makeSalt();
+    target.salt = salt;
+    target.secA1Hash = await sha256Hex(salt + ':' + a1.toLowerCase());
+    target.secA2Hash = await sha256Hex(salt + ':' + a2.toLowerCase());
+    target.secA3Hash = await sha256Hex(salt + ':' + a3.toLowerCase());
+    store('fea_demo_db', db);
+    return { ok: true, id: target.id, name: target.name || target.firstName || '', updated: true };
   }
   const s = find();
   if (!s) return { ok: false, error: 'student not found' };
@@ -428,6 +520,7 @@ function resetAll() {
   S.weekly = { reviews: 0, reviewOk: 0, practice: 0, practiceScore: 0, daysPresent: 0, lessonsThisWeek: 0 };
   S.risk = null; S.moodAlert = false; S.moodMsg = '';
   S.sessionPoints = 0; S.practiceScore = 0; S.aiOut = ''; S.busy = false;
+  S.adminStudents = null; S.adminErr = ''; S.adminMsg = ''; S.adminSearch = '';
   store('fea_mob', null);
   go('welcome');
 }
@@ -461,15 +554,182 @@ async function doLookup() {
 async function doRegister() {
   if (S.busy) return;
   const name = $('nameIn').value.trim();
-  if (!name) { alert('अपना नाम लिखें।'); return; }
-  S.busy = true; render();
+  const fatherName = $('fatherIn').value.trim();
+  const dob = $('dobIn').value.trim();
+  const address = $('addrIn').value.trim();
+  const school = $('schoolIn').value.trim();
+  const favFood = $('foodIn').value.trim();
+  const favColour = $('colourIn').value.trim();
+  const sec3 = $('sec3In').value.trim();
+  if (!name || !fatherName || !dob || !address || !school || !favFood || !favColour || !sec3) {
+    alert('कृपया सभी आवश्यक जानकारी भरें।');
+    return;
+  }
+  S.busy = true;
+  if ($('btnReg')) $('btnReg').disabled = true;
   try {
-    const r = await api('register', { name, mobile: S.pendingMob, batch: CONFIG.BATCH });
+    const salt = makeSalt();
+    const secA1Hash = await sha256Hex(salt + ':' + favFood.toLowerCase());
+    const secA2Hash = await sha256Hex(salt + ':' + favColour.toLowerCase());
+    const secA3Hash = await sha256Hex(salt + ':' + sec3.toLowerCase());
+    const r = await api('register', {
+      name,
+      mobile: S.pendingMob,
+      batch: CONFIG.BATCH,
+      fatherName,
+      dob,
+      address,
+      school,
+      favFood,
+      favColour,
+      salt,
+      secA1Hash,
+      secA2Hash,
+      secA3Hash
+    });
     if (!r.ok) { alert(r.error || 'पंजीकरण में समस्या हुई।'); return; }
     S.stu = r; S.startTime = Date.now();
     await enterGreet();
+  } catch (err) {
+    alert('पंजीकरण में त्रुटि: ' + (err && err.message ? err.message : err));
   } finally {
-    S.busy = false; render();
+    S.busy = false;
+    if ($('btnReg')) $('btnReg').disabled = false;
+  }
+}
+
+async function doRecover() {
+  if (S.busy) return;
+  const name = $('recName').value.trim();
+  const fatherName = $('recFather').value.trim();
+  const dob = $('recDob').value.trim();
+  const favFood = $('recFood').value.trim();
+  const favColour = $('recColour').value.trim();
+  const sec3 = $('recSec3').value.trim();
+  const newMobile = $('recNewMob').value.replace(/\D/g, '').slice(-10);
+  if (!name || !fatherName || !dob || !favFood || !favColour || !sec3) {
+    alert('कृपया सभी पहचान और सुरक्षा प्रश्नों के उत्तर भरें।');
+    return;
+  }
+  if (newMobile.length !== 10) {
+    alert('कृपया 10 अंकों का नया मोबाइल नंबर डालें।');
+    return;
+  }
+  S.busy = true;
+  if ($('btnRec')) $('btnRec').disabled = true;
+  try {
+    const r = await api('recover', {
+      name,
+      fatherName,
+      dob,
+      favFood,
+      favColour,
+      sec3,
+      newMobile
+    });
+    if (!r.ok || !r.found) {
+      alert(r.error || 'खाता रिकवर नहीं हो सका।');
+      return;
+    }
+    store('fea_mob', newMobile);
+    S.stu = r; S.startTime = Date.now();
+    alert('आपका मोबाइल नंबर अपडेट हो गया है! स्वागत है।');
+    await enterGreet();
+  } catch (err) {
+    alert('रिकवरी में त्रुटि: ' + (err && err.message ? err.message : err));
+  } finally {
+    S.busy = false;
+    if ($('btnRec')) $('btnRec').disabled = false;
+  }
+}
+
+async function doAdminSetSecurity() {
+  if (S.busy) return;
+  const pin = $('admPin').value.trim();
+  const ident = $('admId').value.trim();
+  const favFood = $('admFood').value.trim();
+  const favColour = $('admColour').value.trim();
+  const sec3 = $('admSec3').value.trim();
+  S.adminPin = pin;
+  if (!pin || !ident || !favFood || !favColour || !sec3) {
+    alert('कृपया ADMIN_PIN, छात्र ID/मोबाइल और तीनों सुरक्षा उत्तर भरें।');
+    return;
+  }
+  S.busy = true;
+  if ($('btnAdmSec')) $('btnAdmSec').disabled = true;
+  try {
+    const payload = /^S\d+/i.test(ident)
+      ? { pin, id: ident, favFood, favColour, sec3 }
+      : { pin, mobile: ident, favFood, favColour, sec3 };
+    const r = await api('setStudentSecurity', payload);
+    if (!r.ok) {
+      alert(r.error || 'सुरक्षा प्रश्न अपडेट नहीं हो सके।');
+      return;
+    }
+    alert('सुरक्षा प्रश्न अपडेट हो गए: ' + (r.name || r.id));
+    $('admFood').value = '';
+    $('admColour').value = '';
+    $('admSec3').value = '';
+  } finally {
+    S.busy = false;
+    if ($('btnAdmSec')) $('btnAdmSec').disabled = false;
+  }
+}
+
+async function doAdminLoadStudents() {
+  if (S.busy) return;
+  const pin = $('admPin').value.trim();
+  S.adminPin = pin;
+  if (!pin) {
+    alert('कृपया पहले ADMIN_PIN डालें।');
+    return;
+  }
+  S.busy = true;
+  S.adminErr = '';
+  S.adminMsg = '';
+  if ($('btnAdmList')) $('btnAdmList').disabled = true;
+  try {
+    const r = await api('getAllStudents', { pin });
+    if (!r.ok) {
+      S.adminStudents = null;
+      S.adminErr = r.error || 'डेटा लोड नहीं हो सका।';
+    } else {
+      S.adminStudents = r.students || [];
+    }
+    render();
+  } finally {
+    S.busy = false;
+    if ($('btnAdmList')) $('btnAdmList').disabled = false;
+  }
+}
+
+async function doAdminRefreshRisks() {
+  if (S.busy) return;
+  const pin = $('admPin').value.trim();
+  S.adminPin = pin;
+  if (!pin) {
+    alert('कृपया पहले ADMIN_PIN डालें।');
+    return;
+  }
+  S.busy = true;
+  S.adminErr = '';
+  S.adminMsg = '';
+  render();
+  try {
+    const r = await api('refreshRisks', { pin });
+    if (!r.ok) {
+      S.adminErr = r.error || 'जोखिम रिफ्रेश नहीं हो सका।';
+    } else {
+      S.adminMsg = 'जोखिम और CallList अपडेट हो गए (' + (r.refreshedAt || '') + ')।';
+      if (S.adminStudents) {
+        const listRes = await api('getAllStudents', { pin });
+        if (listRes.ok) S.adminStudents = listRes.students || [];
+      }
+    }
+    render();
+  } finally {
+    S.busy = false;
+    render();
   }
 }
 
@@ -677,6 +937,58 @@ function aiButtons(text) {
   </div>` + (S.aiOut ? `<div class="box">${esc(S.aiOut)}</div>` : '');
 }
 
+function renderAdminRows(students) {
+  const list = students.slice();
+  const rank = { High: 0, Medium: 1, Low: 2 };
+  list.sort((a, b) => (rank[a.risk] ?? 2) - (rank[b.risk] ?? 2) || (b.daysAbsent - a.daysAbsent));
+  const q = String(S.adminSearch || '').trim().toLowerCase();
+  const filtered = q
+    ? list.filter(x =>
+        String(x.name || '').toLowerCase().includes(q) ||
+        String(x.id || '').toLowerCase().includes(q)
+      )
+    : list;
+  if (!filtered.length) {
+    return q
+      ? '<p class="muted">खोज से मेल खाने वाला कोई छात्र नहीं मिला।</p>'
+      : '<p class="muted">अभी कोई छात्र डेटा नहीं मिला।</p>';
+  }
+  return filtered.map(x => {
+    const lvl = LEVELS[x.level] ? LEVELS[x.level].code : 'A0';
+    const abs = x.daysAbsent >= 0 ? x.daysAbsent + ' दिन अनुपस्थित' : 'नया';
+    const badge = x.risk === 'High' ? '🔴 High' : (x.risk === 'Medium' ? '🟠 Medium' : '🟢 Low');
+    const callTag = x.callToday === 'YES' ? ' • 📞 Call' : '';
+    return `<div class="box" style="padding:10px;margin:6px 0">
+      <b>${esc(x.name || x.id)}</b> <span class="pill">${esc(lvl)}</span> <span class="pill">${badge}${callTag}</span>
+      <div class="muted" style="margin-top:4px">${esc(x.id)} • 🔥 ${x.streak} • ⭐ ${x.points} • ${esc(abs)}</div>
+    </div>`;
+  }).join('');
+}
+
+function setAdminSearch(val) {
+  S.adminSearch = val;
+  if ($('adminList') && S.adminStudents) {
+    $('adminList').innerHTML = renderAdminRows(S.adminStudents);
+  }
+}
+
+function renderAdminSummary() {
+  if (S.adminErr) return `<div class="alert">⚠️ ${esc(S.adminErr)}</div>`;
+  if (!S.adminStudents) return '';
+  const list = S.adminStudents;
+  const highCount = list.filter(x => x.risk === 'High').length;
+  const medCount = list.filter(x => x.risk === 'Medium').length;
+  const callCount = list.filter(x => x.callToday === 'YES').length;
+  return `<div class="grid2">
+      <div class="stat"><b>${list.length}</b>कुल छात्र</div>
+      <div class="stat"><b>🔴 ${highCount} / 🟠 ${medCount}</b>High / Medium</div>
+      <div class="stat"><b>📞 ${callCount}</b>आज कॉल करें</div>
+      <div class="stat"><b>🟢 ${list.length - highCount - medCount}</b>Low जोखिम</div>
+    </div>
+    <input id="admSearch" placeholder="नाम या छात्र ID से खोजें..." value="${esc(S.adminSearch || '')}" oninput="setAdminSearch(this.value)">
+    <div id="adminList">${renderAdminRows(list)}</div>`;
+}
+
 function render() {
   const idx = PHASES.indexOf(S.phase);
   $('progBar').style.width = Math.round(((idx + 1) / PHASES.length) * 100) + '%';
@@ -692,14 +1004,76 @@ function render() {
       <p class="muted">रोज़ 20 मिनट अंग्रेज़ी अभ्यास और बातचीत।</p>
       <label>अपना 10 अंकों का मोबाइल नंबर डालें</label>
       <input id="mobIn" type="tel" maxlength="10" placeholder="9876543210" value="${esc(saved)}">
-      <button class="btn" id="btnGo" onclick="doLookup()">आगे बढ़ें →</button>`;
+      <button class="btn" id="btnGo" onclick="doLookup()">आगे बढ़ें →</button>
+      <button class="btn sec" onclick="go('recover')">🔑 मोबाइल नंबर बदल गया / भूल गए?</button>
+      <button class="btn sec" onclick="go('adminSecurity')">🛡️ शिक्षक / एडमिन: सुरक्षा और सारांश</button>`;
     return;
   }
   if (S.phase === 'register') {
     app.innerHTML = `<h2>नया पंजीकरण 🌱</h2>
       <p class="muted">मोबाइल: ${esc(S.pendingMob)} | बैच: ${esc(CONFIG.BATCH)}</p>
+      <label>पूरा नाम</label>
       <input id="nameIn" placeholder="आपका पूरा नाम">
-      <button class="btn" ${S.busy?'disabled':''} onclick="doRegister()">शुरू करें →</button>`;
+      <label>पिता का नाम</label>
+      <input id="fatherIn" placeholder="पिता का नाम">
+      <label>जन्म तिथि</label>
+      <input id="dobIn" type="date">
+      <label>पता</label>
+      <input id="addrIn" placeholder="गाँव / मोहल्ला, शहर">
+      <label>स्कूल / कॉलेज</label>
+      <input id="schoolIn" placeholder="स्कूल या कॉलेज का नाम">
+      <label>सुरक्षा प्रश्न 1: पसंदीदा खाना</label>
+      <input id="foodIn" placeholder="जैसे: दाल-चावल, समोसा">
+      <label>सुरक्षा प्रश्न 2: पसंदीदा रंग</label>
+      <input id="colourIn" placeholder="जैसे: नीला, हरा">
+      <label>सुरक्षा प्रश्न 3: सबसे अच्छा दोस्त / पसंदीदा शिक्षक</label>
+      <input id="sec3In" placeholder="नाम लिखें">
+      <button class="btn" id="btnReg" onclick="doRegister()">शुरू करें →</button>`;
+    return;
+  }
+  if (S.phase === 'recover') {
+    app.innerHTML = `<h2>खाता रिकवरी 🔑</h2>
+      <p class="muted">पुराना नंबर भूल जाने या बदलने पर अपनी पहचान और सुरक्षा उत्तरों से नया नंबर जोड़ें।</p>
+      <label>पूरा नाम</label>
+      <input id="recName" placeholder="पंजीकरण वाला पूरा नाम">
+      <label>पिता का नाम</label>
+      <input id="recFather" placeholder="पिता का नाम">
+      <label>जन्म तिथि</label>
+      <input id="recDob" type="date">
+      <label>सुरक्षा प्रश्न 1: पसंदीदा खाना</label>
+      <input id="recFood" placeholder="पंजीकरण वाला उत्तर">
+      <label>सुरक्षा प्रश्न 2: पसंदीदा रंग</label>
+      <input id="recColour" placeholder="पंजीकरण वाला उत्तर">
+      <label>सुरक्षा प्रश्न 3: सबसे अच्छा दोस्त / पसंदीदा शिक्षक</label>
+      <input id="recSec3" placeholder="पंजीकरण वाला उत्तर">
+      <label>नया 10 अंकों का मोबाइल नंबर</label>
+      <input id="recNewMob" type="tel" maxlength="10" placeholder="9876543210">
+      <button class="btn" id="btnRec" onclick="doRecover()">सत्यापित करें और नंबर अपडेट करें →</button>
+      <button class="btn sec" onclick="go('welcome')">← वापस जाएँ</button>`;
+    return;
+  }
+  if (S.phase === 'adminSecurity') {
+    app.innerHTML = `<h2>शिक्षक / एडमिन पैनल 🛡️</h2>
+      <p class="muted">ADMIN_PIN से छात्रों के सुरक्षा प्रश्न रीसेट करें या जोखिम व उपस्थिति सारांश देखें।</p>
+      <label>ADMIN_PIN</label>
+      <input id="admPin" type="password" placeholder="एडमिन पिन डालें" value="${esc(S.adminPin || '')}">
+      <button class="btn sec" id="btnAdmList" ${S.busy?'disabled':''} onclick="doAdminLoadStudents()">📊 सभी छात्रों का जोखिम और उपस्थिति सारांश देखें</button>
+      <button class="btn sec" id="btnAdmRefresh" ${S.busy?'disabled':''} onclick="doAdminRefreshRisks()">🔄 सभी छात्रों का जोखिम और CallList रिफ्रेश करें</button>
+      ${S.adminMsg ? `<div class="okbox">✅ ${esc(S.adminMsg)}</div>` : ''}
+      ${renderAdminSummary()}
+      <div class="box">
+        <h3>सुरक्षा प्रश्न रीसेट</h3>
+        <label>छात्र ID या 10 अंकों का मोबाइल नंबर</label>
+        <input id="admId" placeholder="जैसे: S261209120646 या 9876543210">
+        <label>सुरक्षा प्रश्न 1: पसंदीदा खाना</label>
+        <input id="admFood" placeholder="नया उत्तर">
+        <label>सुरक्षा प्रश्न 2: पसंदीदा रंग</label>
+        <input id="admColour" placeholder="नया उत्तर">
+        <label>सुरक्षा प्रश्न 3: सबसे अच्छा दोस्त / पसंदीदा शिक्षक</label>
+        <input id="admSec3" placeholder="नया उत्तर">
+        <button class="btn" id="btnAdmSec" ${S.busy?'disabled':''} onclick="doAdminSetSecurity()">सुरक्षा प्रश्न सेव करें →</button>
+      </div>
+      <button class="btn sec" onclick="go('welcome')">← वापस जाएँ</button>`;
     return;
   }
   if (S.phase === 'greet') {
@@ -827,3 +1201,4 @@ window.addEventListener('load', () => { flush(); render(); });
 </script>
 </body>
 </html>
+
