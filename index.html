@@ -109,32 +109,19 @@ const PLACEHOLDER_TOKEN = 'INSERT_SECRET_TOKEN_HERE';
 const rawConfig = window.LOCAL_CONFIG || {};
 const rawUrl = String(rawConfig.APPS_SCRIPT_URL || '').trim();
 const rawToken = String(rawConfig.SECRET_TOKEN || '').trim();
-const savedToken = String(localStorage.getItem('fea_secret_token') || '').trim();
 const isPlaceholderUrl = !rawUrl || rawUrl === 'INSERT_APPS_SCRIPT_URL_HERE';
 const hasLocalToken = Boolean(rawToken && rawToken !== PLACEHOLDER_TOKEN);
 
 const CONFIG = {
   APPS_SCRIPT_URL: !isPlaceholderUrl ? rawUrl : DEFAULT_APPS_SCRIPT_URL,
   BATCH: String(rawConfig.BATCH || '233304B').trim(),
-  SECRET_TOKEN: hasLocalToken ? rawToken : (savedToken || PLACEHOLDER_TOKEN)
+  SECRET_TOKEN: hasLocalToken ? rawToken : PLACEHOLDER_TOKEN
 };
 
-function saveSecretTokenFromBanner() {
-  const inp = $('tokenPromptIn');
-  const val = String(inp ? inp.value : '').trim();
-  if (!val || val === PLACEHOLDER_TOKEN) {
-    alert('कृपया सही SECRET_TOKEN दर्ज करें।');
-    return;
-  }
-  localStorage.setItem('fea_secret_token', val);
-  CONFIG.SECRET_TOKEN = val;
-  render();
-}
-
-function clearSavedSecretToken() {
-  localStorage.removeItem('fea_secret_token');
-  CONFIG.SECRET_TOKEN = hasLocalToken ? rawToken : PLACEHOLDER_TOKEN;
-  render();
+function getTokenStatus() {
+  if (!CONFIG.SECRET_TOKEN) return 'missing';
+  if (CONFIG.SECRET_TOKEN === PLACEHOLDER_TOKEN) return 'placeholder (' + PLACEHOLDER_TOKEN + ')';
+  return hasLocalToken ? 'loaded from LOCAL_CONFIG' : 'configured in CONFIG';
 }
 
 const LANGS = [
@@ -673,7 +660,7 @@ const CARE = [
 
 const PHASES = ['welcome','register','recover','adminSecurity','greet','test','warmup','new','counsel','mood','bye','weekly'];
 const S = {
-  phase: 'welcome', stu: null, startTime: Date.now(), busy: false,
+  phase: 'welcome', stu: null, startTime: Date.now(), busy: false, apiErr: '',
   review: { list: [], idx: 0, ok: 0, count: 0 },
   test: { idx: 0, score: 0, weak: [] },
   learn: { lesson: null, step: 0, quiz: [], qIdx: 0, qScore: 0, practice: null, lastPracticeType: '' },
@@ -775,14 +762,6 @@ function validateLiveConfig() {
       error: 'APPS_SCRIPT_URL अमान्य है। कृपया config.local.js में सही Google Apps Script /exec URL डालें।'
     };
   }
-  if (!CONFIG.SECRET_TOKEN || CONFIG.SECRET_TOKEN === PLACEHOLDER_TOKEN) {
-    return {
-      mode: 'live',
-      ok: false,
-      needsToken: true,
-      error: 'लाइव Google Sheet से जुड़ने के लिए SECRET_TOKEN दर्ज करें (यह केवल आपके ब्राउज़र के localStorage में सुरक्षित रहेगा)।'
-    };
-  }
   return { mode: 'live', ok: true };
 }
 
@@ -798,16 +777,29 @@ async function api(action, payload = {}, customTimeoutMs) {
     const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, token: CONFIG.SECRET_TOKEN, ...payload }),
+      body: JSON.stringify({
+        action,
+        token: CONFIG.SECRET_TOKEN,
+        secretToken: CONFIG.SECRET_TOKEN,
+        ...payload
+      }),
       signal: controller.signal
     });
     if (!res.ok) return { ok: false, error: 'सर्वर त्रुटि (HTTP ' + res.status + ')' };
     const text = await res.text();
+    let parsed;
     try {
-      return JSON.parse(text);
+      parsed = JSON.parse(text);
     } catch {
       return { ok: false, error: 'सर्वर से अमान्य उत्तर मिला। कृपया Apps Script Web App deployment (Execute as: Me, Access: Anyone) जाँचें।' };
     }
+    if (parsed && !parsed.ok && String(parsed.error || '').trim().toLowerCase() === 'unauthorized') {
+      const msg = 'Unauthorized (action: ' + action + ', token: ' + getTokenStatus() + ')। कृपया config.local.js और Apps Script Script Properties में SECRET_TOKEN जाँचें।';
+      S.apiErr = msg;
+      return { ...parsed, unauthorized: true, error: msg };
+    }
+    if (parsed && parsed.ok) S.apiErr = '';
+    return parsed;
   } catch (e) {
     if (e && e.name === 'AbortError') {
       return { ok: false, timeout: true, error: 'सर्वर से जवाब आने में बहुत समय लग रहा है (Timeout)। कृपया इंटरनेट जाँचें और फिर से प्रयास करें।' };
@@ -827,7 +819,11 @@ async function apiGet(params = {}) {
   const cfgCheck = validateLiveConfig();
   if (cfgCheck.mode === 'demo') return { ok: true, demo: true, time: today() };
   if (!cfgCheck.ok) return { ok: false, error: cfgCheck.error };
-  const qs = new URLSearchParams({ token: CONFIG.SECRET_TOKEN, ...params }).toString();
+  const qs = new URLSearchParams({
+    token: CONFIG.SECRET_TOKEN,
+    secretToken: CONFIG.SECRET_TOKEN,
+    ...params
+  }).toString();
   const res = await fetch(CONFIG.APPS_SCRIPT_URL + '?' + qs);
   return await res.json();
 }
@@ -845,7 +841,12 @@ async function flush() {
       const r = await fetch(CONFIG.APPS_SCRIPT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: item.action, token: CONFIG.SECRET_TOKEN, ...item.payload }),
+        body: JSON.stringify({
+          action: item.action,
+          token: CONFIG.SECRET_TOKEN,
+          secretToken: CONFIG.SECRET_TOKEN,
+          ...item.payload
+        }),
         signal: controller.signal
       });
       const data = r.ok ? await r.json().catch(() => null) : null;
@@ -1154,7 +1155,7 @@ function resetAll() {
   S.risk = null; S.moodAlert = false; S.moodMsg = '';
   S.sessionPoints = 0; S.practiceScore = 0; S.practiceFeedback = '';
   S.promotedTo = null; S.lastLessonId = ''; S.lastCareTheme = '';
-  S.aiOut = ''; S.busy = false;
+  S.aiOut = ''; S.busy = false; S.apiErr = '';
   S.adminStudents = null; S.adminErr = ''; S.adminMsg = ''; S.adminSearch = '';
   store('fea_mob', null);
   go('welcome');
@@ -1169,10 +1170,16 @@ async function doLookup() {
   const mob = $('mobIn').value.replace(/\D/g, '').slice(-10);
   if (mob.length !== 10) { alert('कृपया 10 अंकों का मोबाइल नंबर डालें।'); return; }
   S.busy = true;
+  S.apiErr = '';
   $('btnGo').disabled = true;
   try {
     const r = await api('lookup', { mobile: mob });
-    if (!r.ok) { alert(r.error || 'लॉगिन में समस्या हुई।'); return; }
+    if (!r.ok) {
+      if (r.unauthorized) S.apiErr = r.error;
+      render();
+      alert(r.error || 'लॉगिन में समस्या हुई।');
+      return;
+    }
     store('fea_mob', mob);
     if (r.found) {
       S.stu = r; S.startTime = Date.now();
@@ -1228,7 +1235,11 @@ async function doRegister() {
       secA2Hash,
       secA3Hash
     });
-    if (!r.ok) { alert(r.error || 'पंजीकरण में समस्या हुई।'); return; }
+    if (!r.ok) {
+      render();
+      alert(r.error || 'पंजीकरण में समस्या हुई।');
+      return;
+    }
     S.stu = r; S.startTime = Date.now();
     await enterGreet();
   } catch (err) {
@@ -1269,6 +1280,7 @@ async function doRecover() {
       newMobile
     });
     if (!r.ok || !r.found) {
+      render();
       alert(r.error || 'खाता रिकवर नहीं हो सका।');
       return;
     }
@@ -1304,6 +1316,7 @@ async function doAdminSetSecurity() {
       : { pin, mobile: ident, favFood, favColour, sec3 };
     const r = await api('setStudentSecurity', payload);
     if (!r.ok) {
+      render();
       alert(r.error || 'सुरक्षा प्रश्न अपडेट नहीं हो सके।');
       return;
     }
@@ -1730,23 +1743,17 @@ function render() {
     : (CONFIG.APPS_SCRIPT_URL ? '' : '<span class="pill">DEMO</span>');
 
   const app = $('app');
+  const errBanner = S.apiErr ? `<div class="alert">⚠️ ${esc(S.apiErr)}</div>` : '';
   if (S.phase === 'welcome') {
     const saved = store('fea_mob') || '';
     const cfgCheck = validateLiveConfig();
     let cfgNotice = '';
     if (cfgCheck.mode === 'demo') {
       cfgNotice = `<div class="box muted" style="font-size:13px">ℹ️ <b>DEMO मोड:</b> लाइव Google Sheet से जोड़ने के लिए <code>config.local.example.js</code> को <code>config.local.js</code> में कॉपी करके <code>APPS_SCRIPT_URL</code> और <code>SECRET_TOKEN</code> भरें।</div>`;
-    } else if (cfgCheck.needsToken) {
-      cfgNotice = `<div class="alert">🔑 <b>एक बार का सेटअप (GitHub Pages):</b> ${esc(cfgCheck.error)}
-        <input id="tokenPromptIn" type="password" placeholder="अपना SECRET_TOKEN यहाँ डालें" style="margin-top:8px;margin-bottom:6px">
-        <button class="btn sm" onclick="saveSecretTokenFromBanner()">टोकन सेव करें और लाइव जुड़ें →</button>
-      </div>`;
     } else if (!cfgCheck.ok) {
       cfgNotice = `<div class="alert">⚠️ ${esc(cfgCheck.error)}</div>`;
-    } else if (!hasLocalToken && localStorage.getItem('fea_secret_token')) {
-      cfgNotice = `<div class="okbox" style="font-size:13px">✅ लाइव सर्वर से जुड़ा है (ब्राउज़र टोकन सक्रिय) <button class="btn sec sm" onclick="clearSavedSecretToken()">टोकन बदलें</button></div>`;
     }
-    app.innerHTML = `<h2>${esc(T('welcomeTitle'))}</h2>
+    app.innerHTML = `${errBanner}<h2>${esc(T('welcomeTitle'))}</h2>
       <p class="muted">${esc(T('welcomeSub'))}</p>
       ${cfgNotice}
       <label>${esc(T('mobLabel'))}</label>
@@ -1757,7 +1764,7 @@ function render() {
     return;
   }
   if (S.phase === 'register') {
-    app.innerHTML = `<h2>नया पंजीकरण 🌱</h2>
+    app.innerHTML = `${errBanner}<h2>नया पंजीकरण 🌱</h2>
       <p class="muted">मोबाइल: ${esc(S.pendingMob)} | बैच: ${esc(CONFIG.BATCH)}</p>
       <label>पूरा नाम</label>
       <input id="nameIn" placeholder="आपका पूरा नाम">
@@ -1779,7 +1786,7 @@ function render() {
     return;
   }
   if (S.phase === 'recover') {
-    app.innerHTML = `<h2>खाता रिकवरी 🔑</h2>
+    app.innerHTML = `${errBanner}<h2>खाता रिकवरी 🔑</h2>
       <p class="muted">पुराना नंबर भूल जाने या बदलने पर अपनी पहचान और सुरक्षा उत्तरों से नया नंबर जोड़ें।</p>
       <label>पूरा नाम</label>
       <input id="recName" placeholder="पंजीकरण वाला पूरा नाम">
@@ -1800,7 +1807,7 @@ function render() {
     return;
   }
   if (S.phase === 'adminSecurity') {
-    app.innerHTML = `<h2>शिक्षक / एडमिन पैनल 🛡️</h2>
+    app.innerHTML = `${errBanner}<h2>शिक्षक / एडमिन पैनल 🛡️</h2>
       <p class="muted">ADMIN_PIN से छात्रों के सुरक्षा प्रश्न रीसेट करें या जोखिम व उपस्थिति सारांश देखें।</p>
       <label>ADMIN_PIN</label>
       <input id="admPin" type="password" placeholder="एडमिन पिन डालें" value="${esc(S.adminPin || '')}">
@@ -1828,7 +1835,7 @@ function render() {
     const graceBtn = (S.stu.streak > 0 && S.stu.daysAway === 2)
       ? `<button class="btn warn" ${S.busy?'disabled':''} onclick="useGraceDay()">🛡️ Use grace day (स्ट्रीक बचाएँ)</button>` : '';
     const bList = (S.stu.badges && S.stu.badges.length) ? S.stu.badges.map(b => `<span class="pill">🏅 ${esc(b)}</span>`).join(' ') : '<span class="muted">अभी कोई बैज नहीं</span>';
-    app.innerHTML = `<h2>${esc(T('greetTitle'))}, ${esc(S.stu.firstName)}! 👋</h2>
+    app.innerHTML = `${errBanner}<h2>${esc(T('greetTitle'))}, ${esc(S.stu.firstName)}! 👋</h2>
       <p class="muted">आपका स्तर: <span class="pill">${esc(lvlInfo.code)} — ${esc(lvlInfo.name)}</span></p>
       <div class="grid2">
         <div class="stat"><b>🔥 ${S.stu.streak}</b>स्ट्रीक (दिन)</div>
@@ -1841,20 +1848,20 @@ function render() {
   }
   if (S.phase === 'test') {
     const q = TEST[S.test.idx];
-    app.innerHTML = `<span class="pill">स्तर जाँच ${S.test.idx + 1}/${TEST.length}</span>
+    app.innerHTML = `${errBanner}<span class="pill">स्तर जाँच ${S.test.idx + 1}/${TEST.length}</span>
       <h3 style="margin-top:10px">${esc(q.q)}</h3>
       ${q.o.map((op, i) => `<button class="btn sec" ${S.busy?'disabled':''} onclick="answerTest(${i})">${esc(op)}</button>`).join('')}`;
     return;
   }
   if (S.phase === 'warmup') {
     if (!S.review.list.length) {
-      app.innerHTML = `<h2>वार्म-अप (5 मिनट) ☀️</h2>
+      app.innerHTML = `${errBanner}<h2>वार्म-अप (5 मिनट) ☀️</h2>
         <p class="muted">आज दोहराने के लिए कोई पुराना कठिन वाक्य नहीं है।</p>
         <button class="btn" onclick="startNewLesson()">नया पाठ शुरू करें →</button>`;
       return;
     }
     const item = S.review.list[S.review.idx];
-    app.innerHTML = `<span class="pill">वार्म-अप ${S.review.idx + 1}/${S.review.list.length}</span>
+    app.innerHTML = `${errBanner}<span class="pill">वार्म-अप ${S.review.idx + 1}/${S.review.list.length}</span>
       <div class="box"><div class="big">${esc(item)}</div></div>
       <div class="row">
         <button class="btn sec sm" data-text="${esc(item)}" onclick="say(this.dataset.text, 'en-IN')">${esc(T('listenBtn'))}</button>
@@ -1878,7 +1885,7 @@ function render() {
       const rom = (lvl === 0 && it.roman) ? `<p class="muted">उच्चारण: ${esc(P(it.roman))}</p>` : '';
       const hint = it.hint ? `<p class="muted" style="font-size:13px">💡 ${esc(it.hint)}</p>` : '';
       const meaningLine = lang === 'en' ? '' : `<p>${esc(hi)}</p>`;
-      app.innerHTML = `<span class="pill">${esc(LEVELS[lvl].code)} • ${esc(L.title)} • ${S.learn.step + 1}/${totalItems}</span>
+      app.innerHTML = `${errBanner}<span class="pill">${esc(LEVELS[lvl].code)} • ${esc(L.title)} • ${S.learn.step + 1}/${totalItems}</span>
         <div class="box"><div class="big">${esc(en)}</div>${meaningLine}${rom}${hint}</div>
         <div class="row">
           <button class="btn sec sm" data-text="${esc(en)}" onclick="say(this.dataset.text, 'en-IN')">${esc(T('listenBtn'))}</button>
@@ -1893,7 +1900,7 @@ function render() {
       const choicesHtml = (lvl <= 2 && m.choices && m.choices.length)
         ? `<p class="muted">या नीचे से एक आसान विकल्प चुनें:</p>` + m.choices.map(ch => `<button class="btn sec" ${S.busy?'disabled':''} data-choice="${esc(ch)}" onclick="pickMoralChoice(this.dataset.choice)">${esc(ch)}</button>`).join('')
         : '';
-      app.innerHTML = `<span class="pill">आज का मूल्य: ${esc(L.moral)} 🌟</span>
+      app.innerHTML = `${errBanner}<span class="pill">आज का मूल्य: ${esc(L.moral)} 🌟</span>
         <h3 style="margin-top:10px">${esc(m.q)}</h3>
         ${choicesHtml}
         <textarea id="moralIn" rows="3" placeholder="1-2 वाक्य लिखें..."></textarea>
@@ -1902,13 +1909,13 @@ function render() {
     }
     if (S.learn.step === totalItems + 1 && lvl < 4) {
       const q = S.learn.quiz[S.learn.qIdx];
-      app.innerHTML = `<span class="pill">${esc(LEVELS[lvl].code)} क्विज़ ${S.learn.qIdx + 1}/${S.learn.quiz.length}</span>
+      app.innerHTML = `${errBanner}<span class="pill">${esc(LEVELS[lvl].code)} क्विज़ ${S.learn.qIdx + 1}/${S.learn.quiz.length}</span>
         <h3 style="margin-top:10px">${esc(q.q)}</h3>
         ${q.opts.map((op, i) => `<button class="btn sec" ${S.busy?'disabled':''} onclick="answerQuiz(${i})">${esc(op)}</button>`).join('')}`;
       return;
     }
     const pr = S.learn.practice;
-    app.innerHTML = `<span class="pill">${esc(LEVELS[lvl].code)} अभ्यास (${esc(pr.type)})</span>
+    app.innerHTML = `${errBanner}<span class="pill">${esc(LEVELS[lvl].code)} अभ्यास (${esc(pr.type)})</span>
       <h3 style="margin-top:10px">${esc(pr.prompt)}</h3>
       <textarea id="pracIn" rows="4" placeholder="अपना उत्तर अंग्रेज़ी में लिखें..."></textarea>
       <button class="btn" ${S.busy?'disabled':''} onclick="submitPractice()">${esc(T('submitPracBtn'))}</button>`;
@@ -1922,7 +1929,7 @@ function render() {
     const pracHtml = S.practiceFeedback
       ? `<div class="box"><b>अभ्यास फ़ीडबैक (${S.practiceScore}/5):</b> ${esc(S.practiceFeedback)}</div>`
       : '';
-    app.innerHTML = `<span class="pill">${esc(T('counselTitle'))}</span>
+    app.innerHTML = `${errBanner}<span class="pill">${esc(T('counselTitle'))}</span>
       ${promoHtml}${pracHtml}
       <h3 style="margin-top:10px">${esc(q.q)}</h3>
       ${q.o.map((op, i) => `<button class="btn sec" ${(S.counselAck || S.busy)?'disabled':''} onclick="pickCounsel(${i})">${esc(op[0])}</button>`).join('')}
@@ -1930,7 +1937,7 @@ function render() {
     return;
   }
   if (S.phase === 'mood') {
-    app.innerHTML = `<span class="pill">${esc(T('moodTitle'))}</span>
+    app.innerHTML = `${errBanner}<span class="pill">${esc(T('moodTitle'))}</span>
       <h3 style="margin-top:10px">${esc(T('moodQ'))}</h3>
       ${MOODS.map(m => `<button class="btn sec" ${S.busy?'disabled':''} onclick="pickMood('${esc(m.code)}')">${esc(m.label)}</button>`).join('')}`;
     return;
@@ -1938,7 +1945,7 @@ function render() {
   if (S.phase === 'bye') {
     const mins = Math.max(1, Math.round((Date.now() - S.startTime) / 60000));
     const goalMet = mins >= 20;
-    app.innerHTML = `<h2>शाबाश, ${esc(S.stu.firstName)}! 🎉</h2>
+    app.innerHTML = `${errBanner}<h2>शाबाश, ${esc(S.stu.firstName)}! 🎉</h2>
       ${S.moodAlert ? `<div class="alert">⚠️ ${esc(S.moodMsg)}</div>` : `<div class="okbox">${esc(S.moodMsg || 'आज का अभ्यास पूरा हुआ!')}</div>`}
       <div class="grid2">
         <div class="stat"><b>${mins} मिनट</b>${goalMet ? '✅ 20-मिनट लक्ष्य पूरा!' : 'लक्ष्य: 20 मिनट'}</div>
@@ -1949,7 +1956,7 @@ function render() {
   }
   if (S.phase === 'weekly') {
     const bList = (S.stu.badges && S.stu.badges.length) ? S.stu.badges.join(', ') : 'कोई नहीं';
-    app.innerHTML = `<h2>साप्ताहिक प्रगति 📊</h2>
+    app.innerHTML = `${errBanner}<h2>साप्ताहिक प्रगति 📊</h2>
       <div class="grid2">
         <div class="stat"><b>${S.weekly.daysPresent || 0}</b>दिन उपस्थित (7 दिन)</div>
         <div class="stat"><b>${S.weekly.lessonsThisWeek || 0}</b>पाठ (इस सप्ताह)</div>
