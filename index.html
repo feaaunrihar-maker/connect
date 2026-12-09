@@ -1,385 +1,829 @@
+<!--
+  FEA Student Connect — Frontend (index.html)
+  Required Apps Script Project Settings > Script Properties:
+  - SECRET_TOKEN   : Same secret token as CONFIG.SECRET_TOKEN below
+  - GEMINI_API_KEY : Google AI Studio free-tier key (for aiSuggest & aiExplain)
+-->
 <!DOCTYPE html>
 <html lang="hi">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FEA Student Connect</title>
-<meta name="claude:search" content="A one-task-at-a-time English learning page for students of a skills academy. A student enters a mobile number, is greeted by name, takes a six-question level check, then learns short spoken-English lessons with listen, speak and quiz steps. Short friendly check-in questions inside the lesson quietly record how the student is doing. Hindi interface, large buttons, works on a phone. Also called a student portal or spoken English practice app.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-/* layout idea: one card, one question, one big button per screen; no menus */
-:root{--bg:#eef4f3;--card:#ffffff;--ink:#14232b;--mut:#5b6d73;--pri:#0b6e6e;--pri-ink:#ffffff;--line:#d5e2e0;--warm:#c26a00;--ok:#166534;--okbg:#dcfce7;--bad:#991b1b;--badbg:#fee2e2;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a1d;--card:#17262b;--ink:#e6f0ef;--mut:#9fb3b8;--pri:#38b2a4;--pri-ink:#06201d;--line:#2a3d43;--warm:#f5a524;--ok:#86efac;--okbg:#12361f;--bad:#fca5a5;--badbg:#3b1616;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0f1a1d;--card:#17262b;--ink:#e6f0ef;--mut:#9fb3b8;--pri:#38b2a4;--pri-ink:#06201d;--line:#2a3d43;--warm:#f5a524;--ok:#86efac;--okbg:#12361f;--bad:#fca5a5;--badbg:#3b1616;color-scheme:dark}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font-family:"Noto Sans Devanagari",system-ui,sans-serif;font-size:18px;line-height:1.55}
-h1,h2{text-wrap:balance;margin:0 0 8px;line-height:1.3}
-h1{font-size:26px}h2{font-size:22px}
-p{margin:0 0 10px}
-.mut{color:var(--mut);font-size:15px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  :root {
+    --bg: #f4f7f6; --card: #ffffff; --text: #1e293b; --muted: #64748b;
+    --border: #e2e8f0; --accent: #0b6e6e; --accent-fg: #ffffff;
+    --soft: #f1f5f9; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a; --card: #1e293b; --text: #f1f5f9; --muted: #94a3b8;
+      --border: #334155; --accent: #14b8a6; --accent-fg: #0f172a;
+      --soft: #0f172a; --ok: #22c55e; --warn: #f59e0b; --bad: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px; background: var(--bg); color: var(--text);
+    font-family: 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 540px; margin: 0 auto; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--muted);
+  }
+  .pill {
+    display: inline-block; padding: 3px 10px; border-radius: 999px;
+    background: var(--soft); border: 1px solid var(--border); font-size: 12px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px; box-shadow: 0 4px 16px rgba(0,0,0,.06);
+  }
+  h1, h2, h3 { margin: 0 0 10px; line-height: 1.3; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .btn {
+    display: block; width: 100%; padding: 13px 16px; margin: 8px 0;
+    border: 0; border-radius: 12px; font-size: 16px; font-weight: 600;
+    cursor: pointer; background: var(--accent); color: var(--accent-fg);
+    text-align: center; font-family: inherit;
+  }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.sec { background: var(--soft); color: var(--text); border: 1px solid var(--border); }
+  .btn.sm { display: inline-block; width: auto; padding: 8px 12px; font-size: 14px; margin: 4px 4px 4px 0; }
+  .btn.warn { background: var(--warn); color: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input, textarea, select {
+    width: 100%; padding: 12px; margin: 6px 0 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--soft); color: var(--text);
+    font-size: 16px; font-family: inherit;
+  }
+  .box {
+    padding: 14px; border-radius: 12px; background: var(--soft);
+    border: 1px solid var(--border); margin: 10px 0;
+  }
+  .alert {
+    padding: 12px 14px; border-radius: 12px; margin: 10px 0;
+    border: 1px solid var(--bad); background: rgba(220, 38, 38, .12);
+    font-weight: 600;
+  }
+  .okbox {
+    padding: 12px 14px; border-radius: 12px; margin: 10px 0;
+    border: 1px solid var(--ok); background: rgba(22, 163, 74, .12);
+  }
+  .big { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .stat { padding: 12px; border-radius: 12px; background: var(--soft); text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  .prog { height: 6px; background: var(--soft); border-radius: 99px; overflow: hidden; margin-bottom: 12px; }
+  .prog > div { height: 100%; background: var(--accent); transition: width .25s; }
 </style>
 </head>
 <body>
-<style>
-.wrap{max-width:520px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding:16px}
-.top{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--mut);padding:2px 0 10px}
-.streak{color:var(--warm);font-weight:700}
-.bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:16px}
-.bar i{display:block;height:100%;background:var(--pri);transition:width .3s}
-main{flex:1;display:flex;flex-direction:column;gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
-.stack{display:flex;flex-direction:column;gap:10px}
-.row{display:flex;gap:10px}.row>*{flex:1}
-.btn,.opt{display:block;width:100%;border-radius:14px;padding:14px 16px;font:inherit;font-weight:600;min-height:56px;cursor:pointer;text-align:center}
-.btn{border:0;background:var(--pri);color:var(--pri-ink);font-size:19px}
-.btn.sec{background:transparent;color:var(--pri);border:2px solid var(--pri)}
-.btn[disabled]{opacity:.45}
-.opt{background:var(--card);color:var(--ink);border:2px solid var(--line);text-align:left;font-weight:400}
-.opt:hover{border-color:var(--pri)}
-.opt.right{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
-.opt.wrong{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
-.btn:focus-visible,.opt:focus-visible,input:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
-input{width:100%;padding:14px;font:inherit;font-size:20px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
-.big{font-size:28px;font-weight:700;line-height:1.35;margin:6px 0 8px;overflow-wrap:anywhere}
-.fb{min-height:26px;font-size:16px;color:var(--mut);margin:12px 0 0}
-.reply{background:var(--okbg);color:var(--ok);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:17px}
-.err{color:var(--bad)}
-.stars{font-size:36px;letter-spacing:6px}
-.chat{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
-.bub{max-width:90%;padding:10px 14px;border-radius:16px;white-space:pre-line;font-size:17px}
-.bub.ai{background:var(--okbg);align-self:flex-start}
-.bub.me{background:var(--pri);color:var(--pri-ink);align-self:flex-end}
-textarea{width:100%;padding:12px;font:inherit;font-size:18px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);resize:none;margin-bottom:10px}
-textarea:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
-.hide{display:none}
-.note{font-size:14px;color:var(--mut);text-align:center}
-</style>
 <div class="wrap">
-  <div class="top"><span>FEA Student Connect · बैच 233304B</span><span id="st" class="streak"></span></div>
-  <div class="bar" id="bar" hidden><i id="bari" style="width:0"></i></div>
-  <main id="app"></main>
+  <div class="topbar">
+    <span id="hdrLeft">FEA Student Connect</span>
+    <span id="hdrRight"></span>
+  </div>
+  <div class="prog"><div id="progBar" style="width:0%"></div></div>
+  <div class="card" id="app">लोड हो रहा है...</div>
 </div>
-<script>
-/* ===== सेटिंग: Apps Script Web App का URL यहाँ डालिए। खाली रहे तो डेमो मोड चलेगा। ===== */
-const CONFIG={APPS_SCRIPT_URL:'https://script.google.com/macros/s/AKfycbz2xx3hqMkdY_i72uFgGXioLu3TsGlnVJ5E7IggZsBUwAu_Rffbr9uju2R7otkpq4cZng/exec',BATCH:'233304B'};
-const GAS=typeof google!=='undefined'&&google.script&&google.script.run;
-const DEMO=!GAS&&!CONFIG.APPS_SCRIPT_URL;
 
-/* ===== छोटे helper ===== */
-const $=s=>document.querySelector(s);
-const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const P=s=>String(s==null?'':s).replace(/\{name\}/g,(typeof S!=='undefined'&&S.stu&&S.stu.firstName)||'');
-const mem={};
-const store={get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]==null?null:mem[k]}},set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}};
-const today=()=>new Date().toISOString().slice(0,10);
-const diff=d=>Math.round((new Date(today())-new Date(d))/864e5);
-const ago=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toISOString().slice(0,10)};
-const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-
-/* ===== डेमो डेटाबेस (सिर्फ़ इस ब्राउज़र में) ===== */
-function dbLoad(){let d=null;try{d=JSON.parse(store.get('fea_demo'))}catch(e){}return d||{s:[{id:'S1',name:'आयुषी गुप्ता',mobile:'9999999999',level:0,lastVisit:ago(4),lastTest:'',streak:3,points:40,done:0}],c:[]}}
-function dbSave(d){store.set('fea_demo',JSON.stringify(d))}
-function lookupOf(st,d){return{found:true,ok:true,id:st.id,firstName:st.name.split(' ')[0],level:st.level,streak:st.streak,points:st.points,daysAway:st.lastVisit?diff(st.lastVisit):-1,needsTest:!st.level||(st.lastTest&&diff(st.lastTest)>28),lessonsDone:st.done,recentThemes:d.c.filter(c=>c.id===st.id&&diff(c.t)<=7).map(c=>c.theme),profile:st.profile||{}}}
-async function mock(a,p){
-  const d=dbLoad();const st=d.s.find(x=>x.id===p.id||(p.mobile&&x.mobile===p.mobile));
-  if(a==='lookup')return st?lookupOf(st,d):{found:false,ok:true};
-  if(a==='register'){const n={id:'S'+Date.now(),name:p.name,mobile:p.mobile,level:0,lastVisit:'',lastTest:'',streak:0,points:0,done:0};d.s.push(n);dbSave(d);return lookupOf(n,d)}
-  if(!st)return{ok:false};
-  if(a==='checkin'){const gap=st.lastVisit?diff(st.lastVisit):99;if(gap===1)st.streak++;else if(gap!==0)st.streak=1;st.lastVisit=today();st.points+=5;dbSave(d);return{ok:true,streak:st.streak,points:st.points}}
-  if(a==='chat'){st.profile=st.profile||{};if(p.topic&&p.answer)st.profile[p.topic]={a:p.answer,d:today()};dbSave(d);return{ok:true,reply:'धन्यवाद, बताने के लिए 🙏'+(p.next?'\n'+p.next.q:' आज के लिए बस इतना। 🌟')}}
-  if(a==='saveTest'){st.level=p.level;st.lastTest=today();dbSave(d);return{ok:true}}
-  if(a==='saveProgress'){st.done++;st.points+=p.score*2+5;dbSave(d);return{ok:true,points:st.points}}
-  if(a==='saveCounsel'){d.c.push({id:st.id,theme:p.theme,t:today()});dbSave(d);return{ok:true}}
-  return{ok:true};
-}
-async function api(action,payload){
-  payload=payload||{};
-  try{
-    if(DEMO)return await mock(action,payload);
-    if(GAS)return await new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej).apiCall(JSON.stringify(Object.assign({action:action},payload))));
-    const r=await fetch(CONFIG.APPS_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action},payload))});
-    return await r.json();
-  }catch(e){return{ok:false,offline:true}}
-}
-/* सेव वाले कॉल: इंटरनेट न हो तो कतार में रखकर बाद में भेजें */
-async function send(action,payload){
-  const r=await api(action,payload);
-  if(r&&r.offline){let q=[];try{q=JSON.parse(store.get('fea_q')||'[]')}catch(e){}q.push({action:action,payload:payload});store.set('fea_q',JSON.stringify(q))}
-  return r;
-}
-async function flush(){
-  if(DEMO)return;let q=[];try{q=JSON.parse(store.get('fea_q')||'[]')}catch(e){}
-  if(!q.length)return;store.set('fea_q','[]');
-  for(const x of q){await send(x.action,x.payload)}
-}
-</script>
+<script src="config.local.js"></script>
 <script>
-/* ===== सामग्री ===== */
-const LEVEL_NAME={1:'शुरुआती 🌱',2:'मध्यम 🌿',3:'आगे बढ़ने वाले 🌳'};
-const TEST=[
- {t:'basics',q:'"I am a student." का मतलब क्या है?',o:['मैं एक छात्र हूँ।','मैं एक शिक्षक हूँ।','वह छात्र है।'],a:0},
- {t:'grammar',q:'सही वाक्य चुनिए: She ___ a book every day.',o:['read','reads','reading'],a:1},
- {t:'speaking',q:'सुबह किसी को मिलने पर क्या कहेंगे?',o:['Good night','Good morning','Thank you'],a:1},
- {t:'speaking',q:'"Where do you live?" का सही जवाब कौन सा है?',o:['I am fine.','Yes, I do.','I live in Ghazipur.'],a:2},
- {t:'grammar',q:'सही वाक्य चुनिए: Yesterday I ___ to the market.',o:['go','went','going'],a:1},
- {t:'interview',q:'इंटरव्यू में "Tell me about yourself" का सबसे अच्छा जवाब?',o:['Yes.','I don\'t know.','My name is {name}. I am from Ghazipur. I want to learn computer skills.'],a:2}
-];
-const LESSONS={
- 1:[
-  {id:'L1-intro',title:'अपना परिचय',items:[
-   {en:'My name is {name}.',hi:'मेरा नाम {name} है।'},
-   {en:'I live in Ghazipur.',hi:'मैं गाज़ीपुर में रहता/रहती हूँ।'},
-   {en:'Nice to meet you.',hi:'आपसे मिलकर अच्छा लगा।'},
-   {en:'I am happy to learn.',hi:'मैं सीखकर खुश हूँ।'}]},
-  {id:'L1-routine',title:'रोज़ की दिनचर्या',items:[
-   {en:'I wake up at six.',hi:'मैं छह बजे उठता/उठती हूँ।'},
-   {en:'I come to the centre.',hi:'मैं सेंटर आता/आती हूँ।'},
-   {en:'I study English every day.',hi:'मैं रोज़ अंग्रेज़ी पढ़ता/पढ़ती हूँ।'},
-   {en:'I help my family.',hi:'मैं अपने परिवार की मदद करता/करती हूँ।'}]}],
- 2:[
-  {id:'L2-work',title:'काम और ज़िम्मेदारी',items:[
-   {en:'I am ready to work.',hi:'मैं काम के लिए तैयार हूँ।'},
-   {en:'I will finish it today.',hi:'मैं इसे आज पूरा करूँगा/करूँगी।'},
-   {en:'I can use a smartphone.',hi:'मैं स्मार्टफ़ोन चला सकता/सकती हूँ।'},
-   {en:'I am always on time.',hi:'मैं हमेशा समय पर रहता/रहती हूँ।'}]},
-  {id:'L2-talk',title:'आदर से बात करना',items:[
-   {en:'Can you help me, please?',hi:'क्या आप मेरी मदद कर सकते हैं?'},
-   {en:'Could you say it again?',hi:'क्या आप फिर से कह सकते हैं?'},
-   {en:'I am sorry, I am late.',hi:'माफ़ कीजिए, मुझे देर हो गई।'},
-   {en:'Thank you for your time.',hi:'आपके समय के लिए धन्यवाद।'}]}],
- 3:[
-  {id:'L3-interview',title:'इंटरव्यू की बातचीत',items:[
-   {en:'May I come in, sir?',hi:'क्या मैं अंदर आ सकता/सकती हूँ, सर?'},
-   {en:'I am hardworking and punctual.',hi:'मैं मेहनती और समय का पक्का/पक्की हूँ।'},
-   {en:'I want to improve my communication skills.',hi:'मैं अपनी बातचीत की कला सुधारना चाहता/चाहती हूँ।'},
-   {en:'Thank you for this opportunity.',hi:'इस अवसर के लिए धन्यवाद।'}]},
-  {id:'L3-leave',title:'छुट्टी पहले बताना',items:[
-   {en:'I cannot come tomorrow.',hi:'मैं कल नहीं आ सकूँगा/सकूँगी।'},
-   {en:'May I take leave for two days?',hi:'क्या मैं दो दिन की छुट्टी ले सकता/सकती हूँ?'},
-   {en:'I will inform you before I miss a class.',hi:'क्लास छूटने से पहले मैं आपको बताऊँगा/बताऊँगी।'},
-   {en:'I will complete the work at home.',hi:'मैं काम घर पर पूरा करूँगा/करूँगी।'}]}]
+const CONFIG = {
+  APPS_SCRIPT_URL: (window.LOCAL_CONFIG && window.LOCAL_CONFIG.APPS_SCRIPT_URL) || '',
+  BATCH: '233304B',
+  SECRET_TOKEN: (window.LOCAL_CONFIG && window.LOCAL_CONFIG.SECRET_TOKEN) || 'INSERT_SECRET_TOKEN_HERE'
 };
-/* छुपी काउंसलिंग: [विकल्प, स्तर l/m/h, जवाब] */
-const CARE=[
- {t:'confidence',q:'अंग्रेज़ी बोलते समय सबसे ज़्यादा क्या महसूस होता है?',o:[['झिझक लगती है','m','झिझक सबको होती है। रोज़ 2 वाक्य बोलने से यह कम होती जाती है।'],['शब्द याद नहीं आते','m','रोज़ कुछ वाक्य सुनकर दोहराइए, शब्द अपने आप याद होंगे।'],['ग़लती का डर','m','ग़लती सीखने का हिस्सा है। यहाँ कोई आपको परखता नहीं।'],['ठीक लगता है','l','बहुत बढ़िया! इसी तरह आगे बढ़ते रहिए।']]},
- {t:'time',q:'पढ़ाई के लिए रोज़ कौन सा समय आपको सबसे आसान लगता है?',o:[['सुबह','l','ठीक है, उसी समय रोज़ 10 मिनट तय कर लीजिए।'],['दोपहर','l','ठीक है, उसी समय रोज़ 10 मिनट तय कर लीजिए।'],['शाम','l','ठीक है, उसी समय रोज़ 10 मिनट तय कर लीजिए।'],['रात','l','ठीक है, उसी समय रोज़ 10 मिनट तय कर लीजिए।']]},
- {t:'home',q:'घर के काम की वजह से पढ़ाई में दिक्कत होती है?',o:[['नहीं','l','बहुत अच्छा!'],['थोड़ी','m','समझ सकते हैं। सर/मैम के साथ मिलकर समय का रास्ता निकालेंगे।'],['बहुत','h','बताने के लिए धन्यवाद। सर/मैम आपसे बात करके कोई रास्ता निकालेंगे।']]},
- {t:'exam',q:'इस महीने कोई परीक्षा या बड़ा काम आने वाला है?',o:[['नहीं','l','ठीक है।'],['हाँ, थोड़ा','m','पहले से बताना अच्छी आदत है। हम पढ़ाई उसी हिसाब से रखेंगे।'],['हाँ, बहुत','h','पहले बताने के लिए धन्यवाद। सर/मैम आपके साथ योजना बनाएँगे।']]},
- {t:'travel',q:'सेंटर आने में कितना समय लगता है?',o:[['15 मिनट से कम','l','बहुत अच्छा।'],['15 से 30 मिनट','l','ठीक है।'],['30 मिनट से ज़्यादा','m','दूर से आना आसान नहीं। आपकी मेहनत की क़द्र है।']]},
- {t:'friend',q:'किसी दिन आपका दोस्त न आए, तो क्या आप फिर भी आएँगे?',o:[['हाँ, ज़रूर','l','बहुत बढ़िया! पढ़ाई आपकी अपनी है।'],['शायद','m','आप आएँगे तो दोस्त को भी हिम्मत मिलेगी।'],['नहीं','h','कोई बात नहीं। हम इस पर साथ में बात करेंगे।']]},
- {t:'family',q:'घर वाले आपकी पढ़ाई के बारे में क्या सोचते हैं?',o:[['खुश हैं','l','यह बहुत अच्छी बात है।'],['कुछ कहते नहीं','m','आज की सीख घर पर सुनाइए, उन्हें अच्छा लगेगा।'],['पूरा साथ नहीं है','h','समझ सकते हैं। सर/मैम चाहें तो घर वालों से बात कर सकते हैं।']]}
+
+const LEVELS = [
+  { code: 'A0', name: 'बिल्कुल शुरुआती 🌱', color: '#94a3b8' },
+  { code: 'A1', name: 'शुरुआती 🌿', color: '#22c55e' },
+  { code: 'A2', name: 'बुनियादी 🍀', color: '#16a34a' },
+  { code: 'B1', name: 'मध्यम 🌳', color: '#0b6e6e' },
+  { code: 'B2', name: 'आगे बढ़ने वाले 🌲', color: '#0369a1' },
+  { code: 'C1', name: 'उच्च 🏔️', color: '#7c3aed' }
 ];
-const MOODS=[['😟 थका हुआ हूँ','m','कोई बात नहीं। आज सिर्फ़ 10 मिनट करेंगे, वही काफ़ी है।'],['🙂 ठीक हूँ','l','बढ़िया! चलिए शुरू करते हैं।'],['😄 बहुत अच्छा','l','वाह! आज और अच्छा करेंगे।']];
-const ABSENT=[['घर का काम','m','समझ गया। छोटे कदम से फिर शुरू करते हैं।'],['खेती / कटाई','m','समझ गया। जब समय मिले, तब 10 मिनट काफ़ी हैं।'],['तबीयत','m','आशा है अब ठीक हैं। आराम से शुरू करते हैं।'],['परीक्षा','m','परीक्षा ज़रूरी है। अब पढ़ाई वहीं से आगे बढ़ाएँगे।'],['आने-जाने की दिक्कत','m','यह मुश्किल है। सर/मैम इस पर बात करेंगे।'],['मन नहीं लगा','h','बताने के लिए धन्यवाद। आज कुछ आसान और मज़ेदार करते हैं।'],['कोई और बात','h','सर/मैम आपसे आराम से बात करेंगे।']];
-const TOPICS=[
- {k:'absent',q:'पिछली बार आप कब नहीं आ पाए थे, और क्यों?',f:'पिछली बार आपने बताया था: "{a}". उसके बाद से सब कैसा रहा?',ttl:7},
- {k:'class',q:'FEA की क्लास कैसी चल रही है? आपको क्या अच्छा लगता है और क्या मुश्किल लगता है?',f:'आपने क्लास के बारे में बताया था: "{a}". आज क्लास कैसी लगी?',ttl:7},
- {k:'daily',q:'क्या आप रोज़ क्लास आ पाते हैं? और घर पर रोज़ कितना समय पढ़ पाते हैं?',f:'पहले आपने बताया था: "{a}". क्या अब भी ऐसा ही है?',ttl:7},
- {k:'goal',q:'आपका सबसे बड़ा लक्ष्य क्या है? नौकरी, बातचीत, या कुछ और?',f:'आपने बताया था कि आपका लक्ष्य है: "{a}". क्या अब भी वही है, या कुछ बदला?',ttl:30},
- {k:'routine',q:'आजकल सुबह से शाम तक आपकी दिनचर्या क्या रहती है?',f:'पिछली बार आपने अपनी दिनचर्या बताई थी: "{a}". आजकल उसमें क्या बदला है?',ttl:14},
- {k:'family',q:'घर में कौन-कौन हैं, और वे क्या करते हैं?',f:'आपने घर के बारे में बताया था: "{a}". अब सब कैसे हैं?',ttl:45},
- {k:'around',q:'आपके आस-पास (गाँव या मोहल्ले) में कौन-कौन लोग हैं, और वे क्या करते हैं? कोई दोस्त जो साथ पढ़ता है?',f:'आपने बताया था: "{a}". उसमें कोई नई बात?',ttl:45}
+
+const TEST = [
+  { t:'a0', q:'"Hello" का मतलब?', o:['नमस्ते','धन्यवाद','अलविदा'], a:0 },
+  { t:'a0', q:'"Thank you" का मतलब?', o:['नमस्ते','धन्यवाद','माफ़ कीजिए'], a:1 },
+  { t:'a1', q:'"I am a student." का मतलब?', o:['मैं छात्र हूँ','मैं शिक्षक हूँ','वह छात्र है'], a:0 },
+  { t:'a1', q:'She ___ a book every day.', o:['read','reads','reading'], a:1 },
+  { t:'a2', q:'सुबह मिलने पर क्या कहें?', o:['Good night','Good morning','Thank you'], a:1 },
+  { t:'b1', q:'"Where do you live?" का सही जवाब?', o:['I am fine.','Yes, I do.','I live in Ghazipur.'], a:2 },
+  { t:'b2', q:'"Had I known, I would have come." का अर्थ?', o:['मुझे पता था, इसलिए आया','अगर पता होता तो आता','मैं आना चाहता था'], a:1 },
+  { t:'c1', q:'"Despite the setback, she persevered." — सबसे सटीक हिंदी?', o:['असफलता के बावजूद वह डटी रही','वह असफल हो गई','उसने कोशिश नहीं की'], a:0 }
 ];
-function pickTopics(){
-  const pr=(S.stu&&S.stu.profile)||{};const away=S.stu.daysAway;
-  return TOPICS.map((t,i)=>{const p=pr[t.k];let d=!p?2:(p.d&&diff(p.d)>=t.ttl?1:0);if(t.k==='absent'&&!p&&away<1)d=0;if(t.k==='absent'&&away>=3)d=3;return{t:t,d:d,i:i,p:p}})
-    .filter(x=>x.d>0).sort((a,b)=>b.d-a.d||a.i-b.i).slice(0,3)
-    .map(x=>({k:x.t.k,text:x.p?x.t.f.replace('{a}',String(x.p.a).slice(0,80)):x.t.q}));
+
+const LESSONS = {
+  0: [
+    { id:'A0-1', title:'नमस्ते कहना', moral:'सम्मान', items:[
+      { en:'Hello.', hi:'नमस्ते।', roman:'हेलो' },
+      { en:'Good morning.', hi:'सुप्रभात।', roman:'गुड मॉर्निंग' },
+      { en:'Thank you.', hi:'धन्यवाद।', roman:'थैंक यू' },
+      { en:'Please.', hi:'कृपया।', roman:'प्लीज़' },
+      { en:'Sorry.', hi:'माफ़ कीजिए।', roman:'सॉरी' },
+      { en:'Goodbye.', hi:'अलविदा।', roman:'गुडबाय' }
+    ]},
+    { id:'A0-2', title:'मेरा परिचय', moral:'आत्म-सम्मान', items:[
+      { en:'My name is {name}.', hi:'मेरा नाम {name} है।', roman:'माय नेम इज़ {name}' },
+      { en:'I am from Ghazipur.', hi:'मैं गाज़ीपुर से हूँ।', roman:'आई ऍम फ्रॉम गाज़ीपुर' },
+      { en:'I am a student.', hi:'मैं छात्र हूँ।', roman:'आई ऍम अ स्टूडेंट' },
+      { en:'I am learning English.', hi:'मैं अंग्रेज़ी सीख रहा/रही हूँ।', roman:'आई ऍम लर्निंग इंग्लिश' },
+      { en:'Nice to meet you.', hi:'आपसे मिलकर अच्छा लगा।', roman:'नाइस टू मीट यू' },
+      { en:'I am happy.', hi:'मैं खुश हूँ।', roman:'आई ऍम हैप्पी' }
+    ]}
+  ],
+  1: [
+    { id:'A1-1', title:'अपना परिचय', moral:'विनम्रता', items:[
+      { en:'My name is {name}.', hi:'मेरा नाम {name} है।' },
+      { en:'I live in Ghazipur.', hi:'मैं गाज़ीपुर में रहता/रहती हूँ।' },
+      { en:'I am eighteen years old.', hi:'मैं अठारह साल का/की हूँ।' },
+      { en:'I want to learn English.', hi:'मैं अंग्रेज़ी सीखना चाहता/चाहती हूँ।' },
+      { en:'I like to help others.', hi:'मुझे दूसरों की मदद करना पसंद है।' },
+      { en:'Thank you for your time.', hi:'आपके समय के लिए धन्यवाद।' }
+    ]},
+    { id:'A1-2', title:'काम और ज़िम्मेदारी', moral:'मेहनत', items:[
+      { en:'I am ready to work.', hi:'मैं काम के लिए तैयार हूँ।' },
+      { en:'I will finish it today.', hi:'मैं इसे आज पूरा करूँगा/करूँगी।' },
+      { en:'I can use a smartphone.', hi:'मैं स्मार्टफ़ोन चला सकता/सकती हूँ।' },
+      { en:'I am always on time.', hi:'मैं हमेशा समय पर रहता/रहती हूँ।' },
+      { en:'I keep my word.', hi:'मैं अपना वादा निभाता/निभाती हूँ।' },
+      { en:'Hard work brings results.', hi:'मेहनत से नतीजे मिलते हैं।' }
+    ]}
+  ],
+  2: [
+    { id:'A2-1', title:'बातचीत शुरू करना', moral:'आत्मविश्वास', items:[
+      { en:'Can you help me, please?', hi:'क्या आप मेरी मदद कर सकते हैं?' },
+      { en:'Could you say it again?', hi:'क्या आप फिर से कह सकते हैं?' },
+      { en:'I am sorry, I am late.', hi:'माफ़ कीजिए, मुझे देर हो गई।' },
+      { en:'What does this word mean?', hi:'इस शब्द का क्या अर्थ है?' },
+      { en:'I did not understand.', hi:'मैं समझ नहीं पाया/पायी।' },
+      { en:'Thank you for explaining.', hi:'समझाने के लिए धन्यवाद।' }
+    ]}
+  ],
+  3: [
+    { id:'B1-1', title:'कारण बताना', moral:'ईमानदारी', items:[
+      { en:'I am learning English because I want a better job.', hi:'मैं अंग्रेज़ी सीख रहा/रही हूँ क्योंकि मुझे अच्छी नौकरी चाहिए।' },
+      { en:'Although I was nervous, I spoke confidently.', hi:'हालाँकि मैं घबराया था, मैंने आत्मविश्वास से बोला।' },
+      { en:'I finished the work even though no one was watching.', hi:'किसी ने नहीं देखा, फिर भी मैंने काम पूरा किया।' },
+      { en:'If I practice daily, I will improve.', hi:'अगर मैं रोज़ अभ्यास करूँ, तो सुधर जाऊँगा।' },
+      { en:'I made a mistake, and I admit it.', hi:'मैंने ग़लती की, और मैं मानता/मानती हूँ।' },
+      { en:'I would rather be honest than clever.', hi:'मैं चतुर होने से अच्छा ईमानदार होना पसंद करूँगा/करूँगी।' }
+    ]}
+  ],
+  4: [
+    { id:'B2-1', title:'विचार व्यक्त करना', moral:'साहस', items:[
+      { en:'Although the project failed, we learned a lot.', hi:'परियोजना असफल रही, फिर भी हमने बहुत सीखा।' },
+      { en:'I would have helped if I had known.', hi:'अगर मुझे पता होता, तो मैंने मदद की होती।' },
+      { en:'The fact that she stayed calm changed the outcome.', hi:'यह बात कि वह शांत रही, नतीजा बदल गई।' },
+      { en:'One should never compromise on honesty.', hi:'ईमानदारी पर समझौता कभी नहीं करना चाहिए।' },
+      { en:'Had I prepared better, I would have answered confidently.', hi:'बेहतर तैयारी होती, तो आत्मविश्वास से जवाब देता।' },
+      { en:'Despite the pressure, he told the truth.', hi:'दबाव के बावजूद उसने सच कहा।' }
+    ]}
+  ],
+  5: [
+    { id:'C1-1', title:'सूक्ष्म अर्थ', moral:'आत्म-नियंत्रण', items:[
+      { en:'Had I known about the deadline, I would have prepared earlier.', hi:'अगर मुझे समय-सीमा पता होती, तो पहले तैयारी करता।' },
+      { en:'The failure of the project was attributable to several factors.', hi:'परियोजना की असफलता कई कारकों से जुड़ी थी।' },
+      { en:'She persevered despite the setback.', hi:'असफलता के बावजूद वह डटी रही।' },
+      { en:'What matters is not the outcome, but the integrity of the effort.', hi:'मायने नतीजे का नहीं, प्रयास की ईमानदारी का है।' },
+      { en:'Had it not been for her patience, we would have lost the deal.', hi:'अगर उसका धैर्य न होता, तो हम सौदा खो देते।' },
+      { en:'It is essential that we remain accountable for our actions.', hi:'यह ज़रूरी है कि हम अपने कामों के लिए जवाबदेह रहें।' }
+    ]}
+  ]
+};
+
+const PRACTICE = {
+  B2: [
+    { type:'rewrite', prompt:'"The project failed." — इसे 2 वाक्यों में विस्तृत करें (औपचारिक रूप)।', keywords:['fail','factor','due to','because'] },
+    { type:'rewrite', prompt:'"I couldn\'t come." — इसे विनम्र औपचारिक रूप में लिखें।', keywords:['unable','regret','inform'] },
+    { type:'situation', prompt:'इंटरव्यू में आपसे पूछा गया: "Why should we hire you?" — 2 वाक्य में जवाब दें।', keywords:['skill','learn','honest','work'] }
+  ],
+  C1: [
+    { type:'summary', prompt:'"The team faced delays due to unclear goals. Communication improved later, and the project was completed with minor changes." — 1 वाक्य में सारांश लिखें।', keywords:['delay','communication','completion','goal'] },
+    { type:'rewrite', prompt:'"He was wrong." — इसे कूटनीतिक और तटस्थ रूप में लिखें।', keywords:['mistake','misjudge','alternate'] },
+    { type:'situation', prompt:'आपका सहकर्मी बैठक में आपका विचार काटता है। आप क्या कहेंगे? (1-2 वाक्य, शिष्ट)', keywords:['interrupt','finish','view','respect'] }
+  ]
+};
+
+const MORALS = {
+  'सम्मान': { q:'आपने किसी का सम्मान कब किया जिससे अच्छा लगा?', flag:'l' },
+  'आत्म-सम्मान': { q:'अपने बारे में एक अच्छी बात बताइए।', flag:'l' },
+  'समय की क़द्र': { q:'समय की क़द्र करना कब ज़रूरी लगा?', flag:'l' },
+  'विनम्रता': { q:'किसी की विनम्रता ने आपको कब छुआ?', flag:'l' },
+  'मेहनत': { q:'आपने किस चीज़ के लिए सबसे ज़्यादा मेहनत की?', flag:'l' },
+  'आत्मविश्वास': { q:'कब आपको अपने ऊपर गर्व हुआ?', flag:'l' },
+  'ज़िम्मेदारी': { q:'आपने कौन सी ज़िम्मेदारी निभाई जो आसान नहीं थी?', flag:'m' },
+  'ईमानदारी': { q:'सच बोलना कब मुश्किल लगा, फिर भी आपने सच बोला?', flag:'m' },
+  'साहस': { q:'डर के बावजूद आपने कब कुछ किया?', flag:'m' },
+  'आत्म-नियंत्रण': { q:'गुस्सा आने पर आप क्या करते हैं?', flag:'m' }
+};
+
+const MOODS = [
+  { code:'great', label:'😄 बहुत अच्छा', flag:'l' },
+  { code:'ok',    label:'🙂 ठीक हूँ',   flag:'l' },
+  { code:'tired', label:'😟 थका हूँ',   flag:'m' },
+  { code:'low',   label:'😔 मन नहीं लग रहा', flag:'h' }
+];
+
+const CARE = [
+  { t:'confidence', q:'अंग्रेज़ी बोलते समय सबसे ज़्यादा क्या महसूस होता है?',
+    o:[['झिझक लगती है','m','झिझक सबको होती है। रोज़ 2 वाक्य बोलने से कम होगी।'],
+       ['शब्द याद नहीं आते','m','रोज़ कुछ वाक्य सुनकर दोहराइए।'],
+       ['ग़लती का डर','m','ग़लती सीखने का हिस्सा है।'],
+       ['ठीक लगता है','l','बहुत बढ़िया!']] },
+  { t:'home', q:'घर के काम की वजह से पढ़ाई में दिक्कत होती है?',
+    o:[['नहीं','l','बहुत अच्छा!'],
+       ['थोड़ी','m','समझ सकते हैं। समय का रास्ता निकालेंगे।'],
+       ['बहुत','h','बताने के लिए धन्यवाद। सर/मैम आपसे बात करेंगे।']] },
+  { t:'goal', q:'आपका सबसे बड़ा लक्ष्य क्या है?',
+    o:[['नौकरी','l','अच्छा लक्ष्य!'],['पढ़ाई','l','बहुत अच्छा!'],
+       ['बातचीत','l','ज़रूरी कौशल!'],['अभी तय नहीं','m','कोई बात नहीं, साथ में तय करेंगे।']] },
+  { t:'friend', q:'दोस्त न आए तो आप फिर भी आएँगे?',
+    o:[['हाँ, ज़रूर','l','बहुत बढ़िया!'],['शायद','m','आप आएँगे तो दोस्त को भी हिम्मत मिलेगी।'],
+       ['नहीं','h','हम इस पर साथ बात करेंगे।']] }
+];
+
+const TOPICS = [
+  { k:'goal', q:'आपका सबसे बड़ा लक्ष्य क्या है?', ttl:30, f:'आपने बताया था: "{a}". क्या अब भी वही है?' },
+  { k:'family', q:'घर में कौन-कौन हैं?', ttl:45, f:'आपने बताया था: "{a}". अब सब कैसे हैं?' },
+  { k:'routine', q:'आपकी दिनचर्या क्या है?', ttl:14, f:'पहले आपने बताया: "{a}". क्या बदला?' }
+];
+
+const PHASES = ['welcome','register','greet','test','warmup','new','counsel','mood','bye','weekly'];
+const S = {
+  phase: 'welcome', stu: null, startTime: Date.now(), busy: false,
+  review: { list: [], idx: 0, ok: 0, count: 0 },
+  test: { idx: 0, score: 0, weak: [] },
+  learn: { lesson: null, step: 0, quiz: [], qIdx: 0, qScore: 0, practice: null },
+  weekly: { reviews: 0, reviewOk: 0, practice: 0, practiceScore: 0, daysPresent: 0, lessonsThisWeek: 0 },
+  risk: null, moodAlert: false, moodMsg: '', sessionPoints: 0, practiceScore: 0,
+  aiOut: '', aiLoading: false
+};
+
+/* ---------- Helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P = s => String(s || '').replace(/\{name\}/g, (S.stu && S.stu.firstName) ? S.stu.firstName : 'दोस्त');
+function store(k, v) {
+  if (v === undefined) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+  if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v));
 }
-const COMMIT=[['हाँ, पक्का आऊँगा','l'],['कोशिश करूँगा','m'],['नहीं आ पाऊँगा','m']];
-</script>
-<script>
-/* ===== स्थिति ===== */
-const S={stage:'welcome',stu:null,mobile:'',msg:'',q:0,ans:[],steps:[],si:0,score:0,lesson:null,start:Date.now(),picked:false,care:null,done:null};
-const MAXPILL=3;
-function go(stage){S.stage=stage;S.picked=false;render()}
-function setTop(){
-  $('#st').textContent=S.stu&&S.stu.streak?'🔥 '+S.stu.streak+' दिन':'';
-  const bar=$('#bar');let pct=null;
-  if(S.stage==='test')pct=S.q/TEST.length;
-  if(S.stage==='lesson')pct=S.si/S.steps.length;
-  bar.hidden=pct===null;if(pct!==null)$('#bari').style.width=Math.round(pct*100)+'%';
+function today() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
-function render(){$('#app').innerHTML=SCREEN[S.stage]();setTop();const ch=S.stage==='lesson'&&S.steps[S.si]&&S.steps[S.si].type==='chat';window.scrollTo(0,ch?document.body.scrollHeight:0)}
-function first(){return esc(S.stu&&S.stu.firstName||'')}
-function tier(){const s=S.stu;if(!s.level)return'new';if(s.daysAway>=3)return'away';return'ok'}
-function saveCare(theme,q,a,flag){return send('saveCounsel',{id:S.stu.id,theme:theme,question:q,answer:a,flag:flag})}
-function say(text){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';u.rate=.85;speechSynthesis.speak(u)}catch(e){}}
+function diff(a, b) {
+  if (!a || !b) return 0;
+  return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+}
+const ago = d => diff(d, today());
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function say(text, lang = 'en-IN') {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(P(text));
+  u.lang = lang; u.rate = 0.9;
+  speechSynthesis.speak(u);
+}
+function mic(cb) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('इस ब्राउज़र में माइक उपलब्ध नहीं है।'); return; }
+  const r = new SR(); r.lang = 'en-IN';
+  r.onresult = e => cb(e.results[0][0].transcript);
+  r.onerror = () => alert('आवाज़ साफ नहीं आई, फिर से कोशिश करें।');
+  r.start();
+}
 
-/* ===== स्क्रीन ===== */
-const SCREEN={
-welcome(){return `<div class="card"><h1>नमस्ते 👋</h1><p>FEA Student Connect में आपका स्वागत है।</p><p class="mut">अपना मोबाइल नंबर लिखिए। हम आपको पहचान लेंगे।</p><input id="mob" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel" placeholder="10 अंकों का मोबाइल नंबर" value="${esc(S.mobile)}"><p class="fb err" id="fb">${esc(S.msg)}</p></div><button class="btn" onclick="doLookup()">आगे बढ़ें →</button>${DEMO?'<p class="note">डेमो मोड: 9999999999 डालकर देखिए।</p>':''}`},
-
-register(){return `<div class="card"><h1>नए साथी, स्वागत है 🌟</h1><p class="mut">अपना नाम लिखिए।</p><input id="nm" type="text" autocomplete="name" placeholder="आपका नाम"><p class="fb err" id="fb"></p></div><button class="btn" onclick="doRegister()">आगे बढ़ें →</button>`},
-
-greet(){
-  const t=tier();let body='';
-  if(t==='new'){
-    body=`<h1>नमस्ते, ${first()} जी! 🌸</h1><p>आज हम 6 छोटे सवालों से देखेंगे कि आप कहाँ से शुरू करें।</p><p class="mut">कोई टाइमर नहीं, कोई नंबर नहीं कटते। बस जितना आता है, उतना बताइए।</p>`;
-    return `<div class="card">${body}</div><button class="btn" onclick="afterGreet()">शुरू करें →</button>`;
+/* ---------- API, Demo Mode & Offline Queue ---------- */
+async function api(action, payload = {}) {
+  if (!CONFIG.APPS_SCRIPT_URL) return demoApi(action, payload);
+  try {
+    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, token: CONFIG.SECRET_TOKEN, ...payload })
+    });
+    return await res.json();
+  } catch (e) {
+    const q = store('fea_q') || [];
+    if (!['lookup','aiSuggest','aiExplain','getWeekly','getRisk'].includes(action)) {
+      q.push({ action, payload, ts: Date.now(), retries: 0 });
+      store('fea_q', q);
+    }
+    return { ok: false, offline: true, error: 'ऑफ़लाइन: डेटा सुरक्षित रखा गया है।' };
   }
-  const list=t==='away'?ABSENT:MOODS;
-  const head=t==='away'
-    ?`<h1>नमस्ते, ${first()} जी! 🤗</h1><p>आपकी कमी महसूस हुई। आप वापस आए, यह बहुत अच्छी बात है।</p><p>पिछले कुछ दिन क्यों नहीं आ पाए?</p>`
-    :`<h1>नमस्ते, ${first()} जी! 🌸</h1><p>फिर मिलकर अच्छा लगा।${S.stu.streak?' आपकी '+S.stu.streak+' दिन की लगातार पढ़ाई चल रही है।':''}</p><p>आज कैसा लग रहा है?</p>`;
-  if(S.picked)return `<div class="card">${head}<div class="reply">${esc(S.picked)}</div></div><button class="btn" onclick="afterGreet()">आगे बढ़ें →</button>`;
-  return `<div class="card">${head}<div class="stack">${list.map((o,i)=>`<button class="opt" onclick="pickGreet(${i})">${esc(o[0])}</button>`).join('')}</div></div>`;
-},
-
-test(){const q=TEST[S.q];return `<div class="card"><p class="mut">सवाल ${S.q+1} / ${TEST.length}</p><h2>${esc(q.q)}</h2><div class="stack">${q.o.map((o,i)=>`<button class="opt" onclick="pickTest(${i})">${esc(P(o))}</button>`).join('')}</div></div>`},
-
-testdone(){return `<div class="card"><h1>धन्यवाद, ${first()} जी!</h1><p>आपका स्तर: <b>${LEVEL_NAME[S.stu.level]}</b></p><p class="mut">हम यहीं से शुरू करेंगे। हर दिन थोड़ा, पर रोज़।</p></div><button class="btn" onclick="startLesson()">सीखना शुरू करें →</button>`},
-
-lesson(){
-  const st=S.steps[S.si];
-  if(st.type==='chat')return chatHTML();
-  if(st.type==='learn'){return `<div class="card"><p class="mut">${esc(S.lesson.title)} · वाक्य ${st.n} / ${S.lesson.items.length}</p><div class="big">${esc(P(st.item.en))}</div><p>${esc(P(st.item.hi))}</p><div class="row"><button class="btn sec" onclick="sayNow()">🔊 सुनिए</button><button class="btn sec" onclick="mic()">🎤 बोलिए</button></div><p class="fb" id="fb"></p></div><button class="btn" onclick="next()">अगला →</button>`}
-  if(st.type==='care'){const c=st.care;
-    if(S.picked)return `<div class="card"><h2>${esc(c.q)}</h2><div class="reply">${esc(S.picked)}</div></div><button class="btn" onclick="next()">आगे बढ़ें →</button>`;
-    return `<div class="card"><p class="mut">एक छोटा सा सवाल</p><h2>${esc(c.q)}</h2><div class="stack">${c.o.map((o,i)=>`<button class="opt" onclick="pickCare(${i})">${esc(o[0])}</button>`).join('')}</div></div>`}
-  if(st.type==='quiz'){return `<div class="card"><p class="mut">इसका मतलब क्या है?</p><div class="big">${esc(P(st.item.en))}</div><div class="stack" id="qo">${st.opts.map((o,i)=>`<button class="opt" onclick="pickQuiz(${i})">${esc(P(o))}</button>`).join('')}</div><p class="fb" id="fb"></p></div><button class="btn hide" id="nx" onclick="next()">अगला →</button>`}
-},
-
-summary(){const stars=S.score>=3?'⭐⭐⭐':S.score===2?'⭐⭐☆':'⭐☆☆';
-  return `<div class="card"><h1>बहुत बढ़िया, ${first()} जी! 🎉</h1><div class="stars">${stars}</div><p>आज का पाठ पूरा हुआ: ${S.score} / 3 सही।</p><p class="mut">${S.stu.streak?'🔥 '+S.stu.streak+' दिन की लगातार पढ़ाई · ':''}${S.stu.points||0} अंक</p></div><button class="btn" onclick="go('commit')">आगे बढ़ें →</button>`},
-
-commit(){
-  if(S.done==='reason'){return `<div class="card"><h2>कल क्या वजह रहेगी?</h2><p class="mut">पहले से बताना अच्छी आदत है।</p><div class="stack">${ABSENT.map((o,i)=>`<button class="opt" onclick="pickReason(${i})">${esc(o[0])}</button>`).join('')}</div></div>`}
-  return `<div class="card"><h2>कल आप आएँगे?</h2><div class="stack">${COMMIT.map((o,i)=>`<button class="opt" onclick="pickCommit(${i})">${esc(o[0])}</button>`).join('')}</div></div>`},
-
-bye(){return `<div class="card"><h1>कल मिलते हैं, ${first()} जी 👋</h1><p>आज का छोटा कदम:</p><p class="big" style="font-size:20px">आज के 4 वाक्य घर पर 3-3 बार बोलिए।</p>${S.picked?`<div class="reply">${esc(S.picked)}</div>`:''}</div><button class="btn sec" onclick="resetAll()">समाप्त</button>`}
-};
-</script>
-<script>
-/* ===== क्रियाएँ ===== */
-async function doLookup(){
-  const raw=($('#mob').value||'').replace(/\D/g,'');const m=raw.slice(-10);
-  if(m.length!==10){S.msg='कृपया 10 अंकों का मोबाइल नंबर लिखिए।';S.mobile=raw;return render()}
-  S.mobile=m;store.set('fea_mob',m);$('#fb').textContent='देख रहा हूँ…';$('#fb').classList.remove('err');
-  const r=await api('lookup',{mobile:m});
-  if(r.offline||r.ok===false){S.msg='इंटरनेट या सर्वर की दिक्कत है। थोड़ी देर बाद फिर कोशिश कीजिए।';return render()}
-  S.msg='';
-  if(!r.found)return go('register');
-  S.stu=r;go('greet');
 }
-async function doRegister(){
-  const n=($('#nm').value||'').trim();
-  if(n.length<2){$('#fb').textContent='कृपया अपना नाम लिखिए।';return}
-  const r=await api('register',{name:n,mobile:S.mobile,batch:CONFIG.BATCH});
-  if(!r||r.ok===false){$('#fb').textContent='अभी सेव नहीं हो पाया। फिर कोशिश कीजिए।';return}
-  S.stu=r;go('greet');
+
+async function apiGet(params = {}) {
+  if (!CONFIG.APPS_SCRIPT_URL) return { ok: true, demo: true, time: today() };
+  const qs = new URLSearchParams({ token: CONFIG.SECRET_TOKEN, ...params }).toString();
+  const res = await fetch(CONFIG.APPS_SCRIPT_URL + '?' + qs);
+  return await res.json();
 }
-function pickGreet(i){
-  const list=tier()==='away'?ABSENT:MOODS;const o=list[i];
-  saveCare(tier()==='away'?'absent':'mood',tier()==='away'?'पिछले कुछ दिन क्यों नहीं आ पाए?':'आज कैसा लग रहा है?',o[0],o[1]);
-  S.picked=o[2];render();
+
+async function flush() {
+  if (!CONFIG.APPS_SCRIPT_URL) return;
+  const q = store('fea_q') || [];
+  if (!q.length) return;
+  const keep = [];
+  for (const item of q) {
+    try {
+      const r = await fetch(CONFIG.APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: item.action, token: CONFIG.SECRET_TOKEN, ...item.payload })
+      });
+      const data = r.ok ? await r.json().catch(() => null) : null;
+      if (data && data.ok) continue;
+      if (data && !data.offline && data.error) continue;
+      const retries = (item.retries || 0) + 1;
+      if (retries < 5) keep.push({ ...item, retries });
+    } catch {
+      const retries = (item.retries || 0) + 1;
+      if (retries < 5) keep.push({ ...item, retries });
+    }
+  }
+  store('fea_q', keep);
 }
-function afterGreet(){
-  send('checkin',{id:S.stu.id}).then(r=>{if(r&&r.streak!=null){S.stu.streak=r.streak;S.stu.points=r.points;setTop()}});
-  S.q=0;S.ans=[];S.start=Date.now();
-  if(S.stu.needsTest)go('test');else startLesson();
+
+function demoApi(action, p) {
+  const db = store('fea_demo_db') || { students: {} };
+  const find = () => db.students[p.id] || Object.values(db.students).find(x => x.mobile === String(p.mobile || '').slice(-10));
+  if (action === 'lookup') {
+    const s = find();
+    if (!s) return { ok: true, found: false };
+    return { ok: true, found: true, ...s, daysAway: s.lastVisit ? ago(s.lastVisit) : -1 };
+  }
+  if (action === 'register') {
+    const mob = String(p.mobile || '').replace(/\D/g, '').slice(-10);
+    const id = 'DEMO_' + mob;
+    db.students[id] = {
+      id, firstName: String(p.name || '').trim().split(/\s+/)[0], mobile: mob,
+      level: 0, streak: 0, points: 0, lastVisit: '', needsTest: true,
+      lessonsDone: 0, badges: [], lastMood: '', moodStreak: 0, reviewQueue: {}
+    };
+    store('fea_demo_db', db);
+    return { ok: true, found: true, ...db.students[id], daysAway: -1 };
+  }
+  const s = find();
+  if (!s) return { ok: false, error: 'student not found' };
+  if (action === 'checkin') {
+    if (s.lastVisit !== today()) {
+      s.streak = s.lastVisit && ago(s.lastVisit) === 1 ? s.streak + 1 : 1;
+      s.points += 5; s.lastVisit = today();
+    }
+    store('fea_demo_db', db);
+    return { ok: true, streak: s.streak, points: s.points };
+  }
+  if (action === 'saveTest') { s.level = p.level; s.needsTest = false; store('fea_demo_db', db); return { ok: true, level: s.level }; }
+  if (action === 'saveProgress') { s.points += (p.score || 0) * 2 + 5; s.lessonsDone++; store('fea_demo_db', db); return { ok: true, points: s.points }; }
+  if (action === 'saveCounsel') return { ok: true, ack: 'धन्यवाद, आपकी बात सुरक्षित सहेज ली गई है 🙏' };
+  if (action === 'saveMood') {
+    s.moodStreak = p.mood === 'low' ? (s.moodStreak || 0) + 1 : 0;
+    s.lastMood = p.mood; store('fea_demo_db', db);
+    const alert = s.moodStreak >= 3;
+    return { ok: true, mood: p.mood, moodStreak: s.moodStreak, alert, teacherAlert: alert,
+      ack: alert ? 'लगातार 3 दिन कम मन लग रहा है — आपके शिक्षक आपसे बात करेंगे 🙏' : 'बताने के लिए धन्यवाद 🌟' };
+  }
+  if (action === 'saveReview') {
+    s.reviewQueue = s.reviewQueue || {};
+    if (p.result === 'ok' || p.result === 'pass' || p.result === 'correct') delete s.reviewQueue[p.item];
+    else s.reviewQueue[p.item] = today();
+    store('fea_demo_db', db);
+    return { ok: true, weakCount: Object.keys(s.reviewQueue).length };
+  }
+  if (action === 'savePractice') {
+    const score = String(p.answer || '').trim().length >= 15 ? 4 : 2;
+    s.points += score * 2 + 5; store('fea_demo_db', db);
+    return { ok: true, score, points: s.points };
+  }
+  if (action === 'saveBadge') {
+    if (p.badge && !s.badges.includes(p.badge)) s.badges.push(p.badge);
+    store('fea_demo_db', db);
+    return { ok: true, badges: s.badges };
+  }
+  if (action === 'setGraceDay') { s.lastVisit = today(); store('fea_demo_db', db); return { ok: true, remaining: 1, streak: s.streak }; }
+  if (action === 'getWeekly') return { ok: true, daysPresent: 3, lessonsThisWeek: s.lessonsDone, streak: s.streak, points: s.points };
+  if (action === 'aiSuggest') return { ok: true, source: 'demo', suggestion: 'सुझाव: वाक्य को छोटा और स्पष्ट बोलें — "' + esc(p.text) + '"' };
+  if (action === 'aiExplain') return { ok: true, source: 'demo', explanation: '"' + esc(p.word) + '" का सरल अर्थ: रोज़मर्रा की बातचीत में उपयोगी शब्द।' };
+  return { ok: true };
 }
-function pickTest(i){
-  S.ans.push(i===TEST[S.q].a);S.q++;
-  if(S.q<TEST.length)return render();
-  const sc=S.ans.filter(Boolean).length;const level=sc<=2?1:sc<=4?2:3;
-  const weak=TEST.filter((q,k)=>!S.ans[k]).map(q=>q.t);
-  S.stu.level=level;S.stu.needsTest=false;
-  send('saveTest',{id:S.stu.id,score:sc,total:TEST.length,level:level,weak:Array.from(new Set(weak)).join(', ')});
-  go('testdone');
+
+/* ---------- Flow & Actions ---------- */
+function go(phase) { S.phase = phase; S.aiOut = ''; render(); }
+
+function resetAll() {
+  S.stu = null; S.review = { list: [], idx: 0, ok: 0, count: 0 };
+  S.weekly = { reviews: 0, reviewOk: 0, practice: 0, practiceScore: 0, daysPresent: 0, lessonsThisWeek: 0 };
+  S.risk = null; S.moodAlert = false; S.moodMsg = '';
+  S.sessionPoints = 0; S.practiceScore = 0; S.aiOut = ''; S.busy = false;
+  store('fea_mob', null);
+  go('welcome');
 }
-function startLesson(){
-  const list=LESSONS[S.stu.level||1];
-  S.lesson=list[(S.stu.lessonsDone||0)%list.length];
-  const items=S.lesson.items;const all=[].concat(...Object.values(LESSONS)).flatMap(l=>l.items);
-  const recent=S.stu.recentThemes||[];
-  const c=CARE.find(x=>!recent.includes(x.t))||CARE[Math.floor(Math.random()*CARE.length)];
-  S.steps=items.map((it,k)=>({type:'learn',item:it,n:k+1}));
-  const tp=pickTopics();
-  if(tp.length){S.chat={topics:tp,i:0,busy:false,done:false,msgs:[{r:'ai',t:'चलिए '+(S.stu.firstName||'')+' जी, थोड़ी बातें करते हैं 😊\n'+tp[0].text}]};S.steps.push({type:'chat'})}
-  else S.steps.push({type:'care',care:c});
-  shuffle(items).slice(0,3).forEach(it=>{
-    const wrong=shuffle(all.filter(x=>x.hi!==it.hi)).slice(0,2).map(x=>x.hi);
-    const opts=shuffle([it.hi].concat(wrong));
-    S.steps.push({type:'quiz',item:it,opts:opts,ans:opts.indexOf(it.hi)});
+
+function saveCare(theme, question, answer, flag = 'l') {
+  return api('saveCounsel', { id: S.stu.id, theme, question, answer, flag });
+}
+
+async function doLookup() {
+  if (S.busy) return;
+  const mob = $('mobIn').value.replace(/\D/g, '').slice(-10);
+  if (mob.length !== 10) { alert('कृपया 10 अंकों का मोबाइल नंबर डालें।'); return; }
+  S.busy = true;
+  $('btnGo').disabled = true;
+  try {
+    const r = await api('lookup', { mobile: mob });
+    if (!r.ok && r.offline) { alert(r.error); return; }
+    store('fea_mob', mob);
+    if (r.found) {
+      S.stu = r; S.startTime = Date.now();
+      await enterGreet();
+    } else {
+      S.pendingMob = mob; go('register');
+    }
+  } finally {
+    S.busy = false;
+    if ($('btnGo')) $('btnGo').disabled = false;
+  }
+}
+
+async function doRegister() {
+  if (S.busy) return;
+  const name = $('nameIn').value.trim();
+  if (!name) { alert('अपना नाम लिखें।'); return; }
+  S.busy = true; render();
+  try {
+    const r = await api('register', { name, mobile: S.pendingMob, batch: CONFIG.BATCH });
+    if (!r.ok) { alert(r.error || 'पंजीकरण में समस्या हुई।'); return; }
+    S.stu = r; S.startTime = Date.now();
+    await enterGreet();
+  } finally {
+    S.busy = false; render();
+  }
+}
+
+async function enterGreet() {
+  const c = await api('checkin', { id: S.stu.id });
+  if (c.ok) { S.stu.streak = c.streak; S.stu.points = c.points; }
+  go('greet');
+}
+
+async function useGraceDay() {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const r = await api('setGraceDay', { id: S.stu.id });
+    if (r.ok) { S.stu.daysAway = 0; alert('ग्रेस डे लागू हो गया! आपकी स्ट्रीक सुरक्षित है। शेष: ' + r.remaining); }
+    else alert(r.error || 'ग्रेस डे उपलब्ध नहीं है।');
+  } finally {
+    S.busy = false; render();
+  }
+}
+
+function startWarmup() {
+  if (S.stu.needsTest) { S.test = { idx: 0, score: 0, weak: [] }; go('test'); return; }
+  const rq = S.stu.reviewQueue;
+  const arr = Array.isArray(rq) ? rq : (rq && typeof rq === 'object' ? Object.keys(rq) : []);
+  S.review = { list: arr.slice(0, 5), idx: 0, ok: 0, count: 0 };
+  go('warmup');
+}
+
+async function answerTest(optIdx) {
+  if (S.busy) return;
+  const q = TEST[S.test.idx];
+  if (optIdx === q.a) S.test.score++; else S.test.weak.push(q.t);
+  S.test.idx++;
+  if (S.test.idx < TEST.length) { render(); return; }
+  S.busy = true; render();
+  try {
+    const lvl = S.test.score <= 1 ? 0 : S.test.score <= 3 ? 1 : S.test.score === 4 ? 2 : S.test.score <= 6 ? 3 : S.test.score === 7 ? 4 : 5;
+    await api('saveTest', { id: S.stu.id, score: S.test.score, total: TEST.length, level: lvl, weak: S.test.weak.join(',') });
+    S.stu.level = lvl; S.stu.needsTest = false;
+    startWarmup();
+  } finally {
+    S.busy = false; render();
+  }
+}
+
+async function answerReview(result) {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const item = S.review.list[S.review.idx];
+    S.review.count++; S.weekly.reviews++;
+    if (result === 'ok') { S.review.ok++; S.weekly.reviewOk++; }
+    await api('saveReview', { id: S.stu.id, item, type: 'warmup', result });
+    S.review.idx++;
+    if (S.review.idx >= S.review.list.length) startNewLesson(); else render();
+  } finally {
+    S.busy = false; render();
+  }
+}
+
+function startNewLesson() {
+  const lvl = Math.min(5, Math.max(0, Number(S.stu.level) || 0));
+  const pool = LESSONS[lvl] || LESSONS[0];
+  const lesson = pool[(Number(S.stu.lessonsDone) || 0) % pool.length];
+  const quiz = shuffle(lesson.items).slice(0, 3).map(it => {
+    const wrong = shuffle(lesson.items.filter(x => x.hi !== it.hi)).slice(0, 2).map(x => x.hi);
+    const opts = shuffle([it.hi, ...wrong]);
+    return { q: P(it.en), opts: opts.map(P), ans: opts.indexOf(P(it.hi)) };
   });
-  S.si=0;S.score=0;S.start=Date.now();go('lesson');
+  const pList = lvl >= 5 ? PRACTICE.C1 : PRACTICE.B2;
+  S.learn = {
+    lesson, step: 0, quiz, qIdx: 0, qScore: 0,
+    practice: pList[Math.floor(Math.random() * pList.length)],
+    moralSaved: false
+  };
+  go('new');
 }
-function sayNow(){say(P(S.steps[S.si].item.en))}
-function mic(){
-  const R=window.SpeechRecognition||window.webkitSpeechRecognition;const fb=$('#fb');const it=S.steps[S.si].item;
-  if(!R){fb.textContent='इस फ़ोन में बोलकर जाँच नहीं हो सकती। पहले सुनिए, फिर 3 बार ख़ुद बोलिए 👍';return}
-  try{
-    const r=new R();r.lang='en-IN';r.interimResults=false;fb.textContent='सुन रहा हूँ… बोलिए 🎤';
-    const w=x=>x.toLowerCase().replace(/[^a-z ]/g,'').split(/\s+/).filter(Boolean);
-    r.onresult=e=>{const sp=w(e.results[0][0].transcript);const tw=w(P(it.en));const hit=tw.filter(x=>sp.includes(x)).length/tw.length;fb.textContent=hit>=.6?'👏 बहुत बढ़िया!':'🙂 अच्छा प्रयास! एक बार और सुनकर बोलिए।'};
-    r.onerror=()=>{fb.textContent='आवाज़ साफ़ नहीं आई। पहले सुनिए, फिर ख़ुद बोलिए 👍'};
-    r.start();
-  }catch(e){fb.textContent='पहले सुनिए, फिर 3 बार ख़ुद बोलिए 👍'}
+
+async function submitMoral() {
+  if (S.busy) return;
+  const ans = $('moralIn').value.trim();
+  if (!ans) { alert('कृपया 1 वाक्य लिखें।'); return; }
+  S.busy = true; render();
+  try {
+    const m = MORALS[S.learn.lesson.moral] || { q: 'आपने क्या सीखा?', flag: 'l' };
+    await saveCare('moral', m.q, ans, m.flag);
+    S.learn.step = S.stu.level >= 4 ? 8 : 7;
+  } finally {
+    S.busy = false; render();
+  }
 }
-function pickCare(i){
-  const c=S.steps[S.si].care;const o=c.o[i];
-  saveCare(c.t,c.q,o[0],o[1]);S.picked=o[2];render();
+
+async function answerQuiz(idx) {
+  if (S.busy) return;
+  const q = S.learn.quiz[S.learn.qIdx];
+  if (idx === q.ans) S.learn.qScore++;
+  S.learn.qIdx++;
+  if (S.learn.qIdx >= S.learn.quiz.length) {
+    S.busy = true; render();
+    try {
+      await finishNewContent(S.learn.qScore);
+    } finally {
+      S.busy = false; render();
+    }
+  } else render();
 }
-function pickQuiz(i){
-  if(S.picked)return;S.picked=true;const st=S.steps[S.si];
-  const btns=document.querySelectorAll('#qo .opt');
-  btns.forEach((b,k)=>{b.disabled=true;if(k===st.ans)b.classList.add('right');else if(k===i)b.classList.add('wrong')});
-  if(i===st.ans){S.score++;$('#fb').textContent='✅ सही!'}else{$('#fb').textContent='सही जवाब: '+P(st.item.hi)}
-  $('#nx').classList.remove('hide');
+
+async function submitPractice() {
+  if (S.busy) return;
+  const ans = $('pracIn').value.trim();
+  if (!ans) { alert('कृपया अपना उत्तर लिखें।'); return; }
+  S.busy = true; render();
+  try {
+    const pr = S.learn.practice;
+    const r = await api('savePractice', { id: S.stu.id, type: pr.type, prompt: pr.prompt, answer: ans, keywords: pr.keywords });
+    const sc = r.score || 3;
+    S.practiceScore = sc; S.weekly.practice++; S.weekly.practiceScore += sc;
+    if (r.points !== undefined) { S.sessionPoints += (r.points - S.stu.points); S.stu.points = r.points; }
+    await finishNewContent(sc);
+  } finally {
+    S.busy = false; render();
+  }
 }
-async function next(){
-  S.picked=false;S.si++;
-  if(S.si<S.steps.length)return render();
-  const mins=Math.max(1,Math.round((Date.now()-S.start)/60000));
-  const r=await send('saveProgress',{id:S.stu.id,lesson:S.lesson.id,score:S.score,total:3,minutes:mins});
-  if(r&&r.points!=null)S.stu.points=r.points;
-  S.stu.lessonsDone=(S.stu.lessonsDone||0)+1;
-  go('summary');
+
+async function finishNewContent(score) {
+  const mins = Math.max(1, Math.round((Date.now() - S.startTime) / 60000));
+  const r = await api('saveProgress', { id: S.stu.id, lesson: S.learn.lesson.id, score, minutes: mins });
+  if (r.points !== undefined) { S.sessionPoints += Math.max(0, r.points - S.stu.points); S.stu.points = r.points; }
+  if (S.stu.points >= 100) await api('saveBadge', { id: S.stu.id, badge: 'points100' });
+  if (S.stu.streak >= 7) await api('saveBadge', { id: S.stu.id, badge: 'streak7' });
+  S.counselQ = CARE[Math.floor(Math.random() * CARE.length)];
+  S.counselAck = '';
+  go('counsel');
 }
-function pickCommit(i){
-  const o=COMMIT[i];
-  if(i===2){S.done='reason';return render()}
-  saveCare('commit','कल आप आएँगे?',o[0],o[1]);
-  S.picked=i===0?'बहुत बढ़िया! कल मिलते हैं।':'ठीक है। आने की पूरी कोशिश कीजिए।';go('bye');
+
+async function pickCounsel(i) {
+  if (S.busy) return;
+  S.busy = true;
+  const o = S.counselQ.o[i];
+  S.counselAck = o[2];
+  render();
+  try {
+    await saveCare(S.counselQ.t, S.counselQ.q, o[0], o[1]);
+  } finally {
+    S.busy = false; render();
+  }
 }
-function pickReason(i){
-  const o=ABSENT[i];
-  saveCare('commit','कल आप आएँगे?','नहीं आ पाऊँगा: '+o[0],'m');
-  S.picked='पहले बताने के लिए धन्यवाद 🙏 सर/मैम को पता रहेगा। वापस आइए, हम यहीं से आगे बढ़ेंगे।';S.done=null;go('bye');
+
+async function pickMood(code) {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const r = await api('saveMood', { id: S.stu.id, mood: code });
+    S.moodAlert = !!(r.alert || r.teacherAlert);
+    S.moodMsg = r.ack || 'धन्यवाद!';
+    go('bye');
+  } finally {
+    S.busy = false; render();
+  }
 }
-function chatHTML(){
-  const c=S.chat;
-  const log=c.msgs.map(m=>`<div class="bub ${m.r}">${esc(m.t)}</div>`).join('');
-  if(c.done)return `<div class="card"><p class="mut">साथी से छोटी बातचीत</p><div class="chat">${log}</div></div><button class="btn" onclick="next()">आगे बढ़ें →</button>`;
-  return `<div class="card"><p class="mut">साथी से छोटी बातचीत · सवाल ${c.i+1} / ${c.topics.length}</p><div class="chat">${log}</div><textarea id="ans" rows="3" placeholder="यहाँ लिखिए, या 🎤 दबाकर बोलिए"></textarea><div class="row"><button class="btn sec" onclick="dictate()">🎤 बोलिए</button><button class="btn" id="snd" onclick="chatSend()">भेजें →</button></div><p class="fb" id="fb"></p></div><button class="opt" style="text-align:center" onclick="chatSkip()">आज इसे छोड़ें</button>`;
+
+async function askAiSuggest(text) {
+  S.aiLoading = true; S.aiOut = 'सुझाव ला रहे हैं...'; render();
+  const r = await api('aiSuggest', { id: S.stu.id, text: P(text), lang: 'hi' });
+  S.aiLoading = false;
+  S.aiOut = r.ok ? r.suggestion : 'अभी ऑफ़लाइन हैं — वाक्य को साफ़ और छोटे रूप में बोलकर अभ्यास करें।';
+  render();
 }
-async function chatSend(){
-  const c=S.chat;if(c.busy)return;
-  const a=($('#ans').value||'').trim();
-  if(!a){$('#fb').textContent='कुछ लिखिए या बोलिए 🙂';return}
-  c.busy=true;$('#snd').disabled=true;$('#fb').textContent='साथी लिख रहा है…';
-  c.msgs.push({r:'me',t:a});
-  const cur=c.topics[c.i],nxt=c.topics[c.i+1]||null;
-  const r=await send('chat',{id:S.stu.id,topic:cur.k,question:cur.text,answer:a,next:nxt?{k:nxt.k,q:nxt.text}:null,hist:c.msgs.slice(-6)});
-  c.busy=false;
-  S.stu.profile=S.stu.profile||{};S.stu.profile[cur.k]={a:a.slice(0,300),d:today()};
-  const reply=(r&&r.reply)||(nxt?'धन्यवाद 🙏\n'+nxt.text:'बहुत धन्यवाद 🙏 आपसे बात करके अच्छा लगा।');
-  c.msgs.push({r:'ai',t:reply});c.i++;if(!nxt)c.done=true;render();
+
+async function askAiExplain(sentence) {
+  const words = P(sentence).replace(/[^\w\s]/g, '').split(/\s+/).filter(Boolean);
+  const pick = prompt('कौन सा शब्द समझना है?', words[words.length - 1] || '');
+  if (!pick) return;
+  S.aiLoading = true; S.aiOut = 'अर्थ खोज रहे हैं...'; render();
+  const r = await api('aiExplain', { id: S.stu.id, word: pick });
+  S.aiLoading = false;
+  S.aiOut = r.ok ? r.explanation : 'अभी ऑफ़लाइन हैं — संदर्भ से अर्थ समझने की कोशिश करें।';
+  render();
 }
-function chatSkip(){S.chat.done=true;next()}
-function dictate(){
-  const R=window.SpeechRecognition||window.webkitSpeechRecognition;const fb=$('#fb');
-  if(!R){fb.textContent='इस फ़ोन में बोलकर लिखना नहीं चलेगा। कृपया टाइप कीजिए।';return}
-  try{const r=new R();r.lang='hi-IN';r.interimResults=false;fb.textContent='सुन रहा हूँ… बोलिए 🎤';
-    r.onresult=e=>{const ta=$('#ans');ta.value=(ta.value?ta.value+' ':'')+e.results[0][0].transcript;fb.textContent=''};
-    r.onerror=()=>{fb.textContent='आवाज़ साफ़ नहीं आई। टाइप कर सकते हैं।'};r.start()}catch(e){fb.textContent='कृपया टाइप कीजिए।'}
+
+async function openWeekly() {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const r = await api('getWeekly', { id: S.stu.id });
+    if (r.ok) {
+      S.stu.streak = r.streak ?? S.stu.streak;
+      S.stu.points = r.points ?? S.stu.points;
+      S.weekly.daysPresent = r.daysPresent ?? S.weekly.daysPresent ?? 0;
+      S.weekly.lessonsThisWeek = r.lessonsThisWeek ?? S.weekly.lessonsThisWeek ?? 0;
+      if (r.lastMood !== undefined) S.stu.lastMood = r.lastMood;
+    }
+    go('weekly');
+  } finally {
+    S.busy = false; render();
+  }
 }
-function resetAll(){S.stu=null;S.mobile='';S.msg='';S.picked=false;S.done=null;go('welcome')}
-S.mobile=store.get('fea_mob')||'';flush();render();
+
+/* ---------- Render ---------- */
+function aiButtons(text) {
+  return `<div class="row">
+    <button class="btn sec sm" ${S.aiLoading?'disabled':''} data-text="${esc(text)}" onclick="askAiSuggest(this.dataset.text)">💡 Suggest fix</button>
+    <button class="btn sec sm" ${S.aiLoading?'disabled':''} data-text="${esc(text)}" onclick="askAiExplain(this.dataset.text)">📖 Explain word</button>
+  </div>` + (S.aiOut ? `<div class="box">${esc(S.aiOut)}</div>` : '');
+}
+
+function render() {
+  const idx = PHASES.indexOf(S.phase);
+  $('progBar').style.width = Math.round(((idx + 1) / PHASES.length) * 100) + '%';
+  $('hdrLeft').textContent = S.stu ? `${S.stu.firstName} • ${LEVELS[S.stu.level || 0].code}` : 'FEA Student Connect';
+  $('hdrRight').innerHTML = S.stu
+    ? `<span class="pill">🔥 ${S.stu.streak} | ⭐ ${S.stu.points}</span> <button class="btn sec sm" onclick="resetAll()">बाहर</button>`
+    : (CONFIG.APPS_SCRIPT_URL ? '' : '<span class="pill">DEMO</span>');
+
+  const app = $('app');
+  if (S.phase === 'welcome') {
+    const saved = store('fea_mob') || '';
+    app.innerHTML = `<h2>नमस्ते! 🙏</h2>
+      <p class="muted">रोज़ 20 मिनट अंग्रेज़ी अभ्यास और बातचीत।</p>
+      <label>अपना 10 अंकों का मोबाइल नंबर डालें</label>
+      <input id="mobIn" type="tel" maxlength="10" placeholder="9876543210" value="${esc(saved)}">
+      <button class="btn" id="btnGo" onclick="doLookup()">आगे बढ़ें →</button>`;
+    return;
+  }
+  if (S.phase === 'register') {
+    app.innerHTML = `<h2>नया पंजीकरण 🌱</h2>
+      <p class="muted">मोबाइल: ${esc(S.pendingMob)} | बैच: ${esc(CONFIG.BATCH)}</p>
+      <input id="nameIn" placeholder="आपका पूरा नाम">
+      <button class="btn" ${S.busy?'disabled':''} onclick="doRegister()">शुरू करें →</button>`;
+    return;
+  }
+  if (S.phase === 'greet') {
+    const graceBtn = (S.stu.streak > 0 && S.stu.daysAway === 2)
+      ? `<button class="btn warn" ${S.busy?'disabled':''} onclick="useGraceDay()">🛡️ Use grace day (स्ट्रीक बचाएँ)</button>` : '';
+    const bList = (S.stu.badges && S.stu.badges.length) ? S.stu.badges.map(b => `<span class="pill">🏅 ${esc(b)}</span>`).join(' ') : '<span class="muted">अभी कोई बैज नहीं</span>';
+    app.innerHTML = `<h2>स्वागत है, ${esc(S.stu.firstName)}! 👋</h2>
+      <div class="grid2">
+        <div class="stat"><b>🔥 ${S.stu.streak}</b>स्ट्रीक (दिन)</div>
+        <div class="stat"><b>⭐ ${S.stu.points}</b>कुल अंक</div>
+      </div>
+      <div class="box">बैज: ${bList}</div>
+      ${graceBtn}
+      <button class="btn" onclick="startWarmup()">आज का सत्र शुरू करें (20 मिनट) →</button>`;
+    return;
+  }
+  if (S.phase === 'test') {
+    const q = TEST[S.test.idx];
+    app.innerHTML = `<span class="pill">स्तर जाँच ${S.test.idx + 1}/${TEST.length}</span>
+      <h3 style="margin-top:10px">${esc(q.q)}</h3>
+      ${q.o.map((op, i) => `<button class="btn sec" ${S.busy?'disabled':''} onclick="answerTest(${i})">${esc(op)}</button>`).join('')}`;
+    return;
+  }
+  if (S.phase === 'warmup') {
+    if (!S.review.list.length) {
+      app.innerHTML = `<h2>वार्म-अप (5 मिनट) ☀️</h2>
+        <p class="muted">आज दोहराने के लिए कोई पुराना कठिन वाक्य नहीं है।</p>
+        <button class="btn" onclick="startNewLesson()">नया पाठ शुरू करें →</button>`;
+      return;
+    }
+    const item = S.review.list[S.review.idx];
+    app.innerHTML = `<span class="pill">वार्म-अप ${S.review.idx + 1}/${S.review.list.length}</span>
+      <div class="box"><div class="big">${esc(item)}</div></div>
+      <div class="row">
+        <button class="btn sec sm" data-text="${esc(item)}" onclick="say(this.dataset.text)">🔊 सुनें</button>
+      </div>
+      ${aiButtons(item)}
+      <div class="grid2">
+        <button class="btn" ${S.busy?'disabled':''} onclick="answerReview('ok')">✅ याद है</button>
+        <button class="btn sec" ${S.busy?'disabled':''} onclick="answerReview('again')">🔁 फिर दोहराएँ</button>
+      </div>`;
+    return;
+  }
+  if (S.phase === 'new') {
+    const L = S.learn.lesson;
+    if (S.learn.step < 6) {
+      const it = L.items[S.learn.step];
+      const en = P(it.en), hi = P(it.hi), rom = it.roman ? `<p class="muted">उच्चारण: ${esc(P(it.roman))}</p>` : '';
+      app.innerHTML = `<span class="pill">${esc(L.title)} • ${S.learn.step + 1}/6</span>
+        <div class="box"><div class="big">${esc(en)}</div><p>${esc(hi)}</p>${rom}</div>
+        <div class="row">
+          <button class="btn sec sm" data-text="${esc(en)}" onclick="say(this.dataset.text)">🔊 सुनें</button>
+          <button class="btn sec sm" onclick="mic(t => alert('आपने कहा: ' + t))">🎤 बोलें</button>
+        </div>
+        ${aiButtons(en)}
+        <button class="btn" onclick="S.learn.step++;render()">अगला वाक्य →</button>`;
+      return;
+    }
+    if (S.learn.step === 6) {
+      const m = MORALS[L.moral] || { q: 'इस पाठ से क्या सीखा?' };
+      app.innerHTML = `<span class="pill">आज का मूल्य: ${esc(L.moral)} 🌟</span>
+        <h3 style="margin-top:10px">${esc(m.q)}</h3>
+        <textarea id="moralIn" rows="3" placeholder="1-2 वाक्य हिंदी या अंग्रेज़ी में लिखें..."></textarea>
+        <button class="btn" ${S.busy?'disabled':''} onclick="submitMoral()">जवाब सहेजें →</button>`;
+      return;
+    }
+    if (S.learn.step === 7) {
+      const q = S.learn.quiz[S.learn.qIdx];
+      app.innerHTML = `<span class="pill">क्विज़ ${S.learn.qIdx + 1}/${S.learn.quiz.length}</span>
+        <h3 style="margin-top:10px">"${esc(q.q)}" का सही अर्थ?</h3>
+        ${q.opts.map((op, i) => `<button class="btn sec" ${S.busy?'disabled':''} onclick="answerQuiz(${i})">${esc(op)}</button>`).join('')}`;
+      return;
+    }
+    const pr = S.learn.practice;
+    app.innerHTML = `<span class="pill">B2/C1 अभ्यास (${esc(pr.type)})</span>
+      <h3 style="margin-top:10px">${esc(pr.prompt)}</h3>
+      <textarea id="pracIn" rows="4" placeholder="अपना उत्तर अंग्रेज़ी में लिखें..."></textarea>
+      <button class="btn" ${S.busy?'disabled':''} onclick="submitPractice()">उत्तर जमा करें →</button>`;
+    return;
+  }
+  if (S.phase === 'counsel') {
+    const q = S.counselQ;
+    app.innerHTML = `<span class="pill">बातचीत (3 मिनट) 💬</span>
+      <h3 style="margin-top:10px">${esc(q.q)}</h3>
+      ${q.o.map((op, i) => `<button class="btn sec" ${(S.counselAck || S.busy)?'disabled':''} onclick="pickCounsel(${i})">${esc(op[0])}</button>`).join('')}
+      ${S.counselAck ? `<div class="okbox">${esc(S.counselAck)}</div><button class="btn" onclick="go('mood')">आगे बढ़ें →</button>` : ''}`;
+    return;
+  }
+  if (S.phase === 'mood') {
+    app.innerHTML = `<span class="pill">आज का मूड (2 मिनट)</span>
+      <h3 style="margin-top:10px">आज सीखते समय कैसा महसूस हुआ?</h3>
+      ${MOODS.map(m => `<button class="btn sec" ${S.busy?'disabled':''} onclick="pickMood('${esc(m.code)}')">${esc(m.label)}</button>`).join('')}`;
+    return;
+  }
+  if (S.phase === 'bye') {
+    const mins = Math.max(1, Math.round((Date.now() - S.startTime) / 60000));
+    const goalMet = mins >= 20;
+    app.innerHTML = `<h2>शाबाश, ${esc(S.stu.firstName)}! 🎉</h2>
+      ${S.moodAlert ? `<div class="alert">⚠️ ${esc(S.moodMsg)}</div>` : `<div class="okbox">${esc(S.moodMsg || 'आज का अभ्यास पूरा हुआ!')}</div>`}
+      <div class="grid2">
+        <div class="stat"><b>${mins} मिनट</b>${goalMet ? '✅ 20-मिनट लक्ष्य पूरा!' : 'लक्ष्य: 20 मिनट'}</div>
+        <div class="stat"><b>+${S.sessionPoints}</b>आज के अंक</div>
+      </div>
+      <button class="btn" ${S.busy?'disabled':''} onclick="openWeekly()">साप्ताहिक रिपोर्ट देखें →</button>`;
+    return;
+  }
+  if (S.phase === 'weekly') {
+    const bList = (S.stu.badges && S.stu.badges.length) ? S.stu.badges.join(', ') : 'कोई नहीं';
+    app.innerHTML = `<h2>साप्ताहिक प्रगति 📊</h2>
+      <div class="grid2">
+        <div class="stat"><b>${S.weekly.daysPresent || 0}</b>दिन उपस्थित (7 दिन)</div>
+        <div class="stat"><b>${S.weekly.lessonsThisWeek || 0}</b>पाठ (इस सप्ताह)</div>
+        <div class="stat"><b>${S.weekly.reviews}</b>रिव्यू किए</div>
+        <div class="stat"><b>${S.weekly.reviewOk}</b>सही रिव्यू</div>
+        <div class="stat"><b>${S.weekly.practice}</b>B2/C1 अभ्यास</div>
+        <div class="stat"><b>${S.weekly.practiceScore}</b>अभ्यास स्कोर</div>
+        <div class="stat"><b>🔥 ${S.stu.streak}</b>स्ट्रीक</div>
+        <div class="stat"><b>🏅</b>${esc(bList)}</div>
+      </div>
+      <button class="btn" onclick="go('greet')">मुख्य पृष्ठ पर जाएँ</button>`;
+  }
+}
+
+window.addEventListener('load', () => { flush(); render(); });
 </script>
 </body>
 </html>
