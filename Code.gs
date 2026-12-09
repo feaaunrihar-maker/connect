@@ -9,7 +9,7 @@
  */
 
 var SHEETS = {
-  Students: ['ID', 'Name', 'Mobile', 'Batch', 'Session', 'Level', 'JoinDate', 'LastVisit', 'LastTest', 'Streak', 'Points', 'DaysAbsent', 'Risk', 'CallToday', 'Notes', 'LessonsDone', 'RecentThemes', 'Profile', 'Badges', 'LastMood', 'MoodStreak', 'ReviewQueue', 'WeakItems', 'GraceUsed'],
+  Students: ['ID', 'Name', 'Mobile', 'Batch', 'Session', 'Level', 'JoinDate', 'LastVisit', 'LastTest', 'Streak', 'Points', 'DaysAbsent', 'Risk', 'CallToday', 'Notes', 'LessonsDone', 'RecentThemes', 'Profile', 'Badges', 'LastMood', 'MoodStreak', 'ReviewQueue', 'WeakItems', 'GraceUsed', "Father's Name", 'Fav Food', 'Fav Colour', 'DOB', 'Address', 'School', 'Salt', 'SecA1Hash', 'SecA2Hash', 'SecA3Hash'],
   Attendance: ['Date', 'ID', 'Name', 'Session', 'Status', 'Source'],
   TestResults: ['Timestamp', 'ID', 'Name', 'Score', 'Total', 'Level', 'WeakTopics'],
   Progress: ['Timestamp', 'ID', 'Name', 'Lesson', 'Score', 'Minutes'],
@@ -110,7 +110,10 @@ function handle_(p) {
     var out;
     switch (p.action) {
       case 'lookup': out = lookup_(p); break;
-      case 'register': out = register_(p); break;
+      case 'register':
+      case 'registerStudent': out = register_(p); break;
+      case 'recover':
+      case 'recoverAccount': out = recoverAccount_(p); break;
       case 'checkin': out = checkin_(p); break;
       case 'saveTest': out = saveTest_(p); break;
       case 'saveProgress': out = saveProgress_(p); break;
@@ -124,6 +127,7 @@ function handle_(p) {
       case 'getRisk': out = getRisk_(p); break;
       case 'refreshRisks': out = refreshRisks_(p); break;
       case 'getAllStudents': out = getAllStudents_(p); break;
+      case 'setStudentSecurity': out = setStudentSecurity_(p); break;
       default: out = { ok: false, error: 'unknown action' };
     }
     return out;
@@ -181,6 +185,35 @@ function verifyAdminPin_(pin) {
   var expected = getConfig_(PROP_ADMIN_PIN);
   if (!expected) return false;
   return String(pin || '') === String(expected);
+}
+
+// SHA-256 हेक्स डाइजेस्ट निकालता है।
+function sha256Hex_(text) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text || ''), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) {
+    var v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+// गैर-HTTPS ब्राउज़र फ़ॉलबैक के लिए FNV-1a हेक्स निकालता है।
+function fnvHex_(text) {
+  var raw = String(text || '');
+  var h = 2166136261;
+  for (var i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 'fnv_' + (h >>> 0).toString(16).padStart(8, '0');
+}
+
+// सुरक्षा उत्तर के हैश की तुलना संग्रहीत हैश से करता है।
+function verifySecHash_(salt, answer, expectedHash) {
+  var exp = String(expectedHash || '').trim();
+  if (!exp) return false;
+  var raw = String(salt || '') + ':' + String(answer || '').trim().toLowerCase();
+  var actual = exp.indexOf('fnv_') === 0 ? fnvHex_(raw) : sha256Hex_(raw);
+  return actual === exp;
 }
 
 // प्रति मोबाइल/आईडी 1 मिनट में अधिकतम 20 अनुरोधों की सीमा लागू करता है।
@@ -381,10 +414,74 @@ function register_(p) {
   var sh = sheet_('Students');
   appendObj_(sh, {
     ID: 'S' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmmss'),
-    Name: name, Mobile: mob, Batch: cap_(p.batch, 40),
-    JoinDate: today_(), Streak: 0, Points: 0, Risk: 'Low', CallToday: '', MoodStreak: 0
+    Name: name,
+    Mobile: mob,
+    Batch: cap_(p.batch, 40),
+    "Father's Name": cap_(p.fatherName, 80),
+    'Fav Food': cap_(p.favFood, 60),
+    'Fav Colour': cap_(p.favColour, 40),
+    DOB: cap_(p.dob, 20),
+    Address: cap_(p.address, 200),
+    School: cap_(p.school, 120),
+    Salt: cap_(p.salt, 64),
+    SecA1Hash: cap_(p.secA1Hash, 128),
+    SecA2Hash: cap_(p.secA2Hash, 128),
+    SecA3Hash: cap_(p.secA3Hash, 128),
+    JoinDate: today_(),
+    Streak: 0,
+    Points: 0,
+    Risk: 'Low',
+    CallToday: '',
+    MoodStreak: 0
   });
   return lookup_({ mobile: mob });
+}
+
+// नाम, पिता के नाम, जन्म तिथि और सुरक्षा उत्तरों से खाता सत्यापित कर नया मोबाइल नंबर अपडेट करता है।
+function recoverAccount_(p) {
+  var name = cap_(p.name, 80).toLowerCase();
+  var fatherName = cap_(p.fatherName, 80).toLowerCase();
+  var dob = cap_(p.dob, 20);
+  var a1 = cap_(p.favFood, 60);
+  var a2 = cap_(p.favColour, 40);
+  var a3 = cap_(p.sec3, 80);
+  var newMob = normMobile(p.newMobile);
+  if (!name || !fatherName || !dob || !a1 || !a2 || !a3 || newMob.length !== 10) {
+    return { ok: false, error: 'कृपया सभी आवश्यक जानकारी और 10 अंकों का नया मोबाइल नंबर भरें।' };
+  }
+  var sh = sheet_('Students');
+  var all = readAll_(sh);
+  var target = null;
+  var hasProfileMatch = false;
+  for (var i = 0; i < all.length; i++) {
+    var s = all[i];
+    if (!s.ID) continue;
+    if (String(s.Name || '').trim().toLowerCase() === name &&
+        String(s["Father's Name"] || '').trim().toLowerCase() === fatherName &&
+        day_(s.DOB) === dob) {
+      hasProfileMatch = true;
+      if (s.Salt &&
+          verifySecHash_(s.Salt, a1, s.SecA1Hash) &&
+          verifySecHash_(s.Salt, a2, s.SecA2Hash) &&
+          verifySecHash_(s.Salt, a3, s.SecA3Hash)) {
+        target = s;
+        break;
+      }
+    }
+  }
+  if (!hasProfileMatch) {
+    return { ok: false, error: 'इस नाम, पिता के नाम और जन्म तिथि से कोई खाता नहीं मिला।' };
+  }
+  if (!target) {
+    return { ok: false, error: 'सुरक्षा प्रश्नों के उत्तर मेल नहीं खाते या इस खाते में सुरक्षा प्रश्न सेट नहीं हैं।' };
+  }
+  for (var j = 0; j < all.length; j++) {
+    if (String(all[j].ID) !== String(target.ID) && normMobile(all[j].Mobile) === newMob) {
+      return { ok: false, error: 'यह नया मोबाइल नंबर पहले से किसी अन्य खाते में पंजीकृत है।' };
+    }
+  }
+  setCell_(sh, target._row, 'Mobile', newMob, cols_(sh));
+  return lookup_({ id: String(target.ID) });
 }
 
 // आज की उपस्थिति दर्ज करता है और स्ट्रीक व अंक अपडेट करता है।
@@ -713,6 +810,71 @@ function getAllStudents_(p) {
     });
   });
   return { ok: true, count: list.length, students: list };
+}
+
+// एडमिन PIN सत्यापित कर किसी मौजूदा छात्र के Salt और SecA1Hash-SecA3Hash सेट या रीसेट करता है।
+function setStudentSecurity_(p) {
+  if (!verifyAdminPin_(p && (p.pin !== undefined ? p.pin : p.adminPin))) {
+    return { ok: false, error: 'Unauthorized' };
+  }
+  var f = findStudent_(p || {});
+  if (!f) return { ok: false, error: 'student not found' };
+
+  var a1 = cap_(p.favFood !== undefined ? p.favFood : p.a1, 60);
+  var a2 = cap_(p.favColour !== undefined ? p.favColour : p.a2, 40);
+  var a3 = cap_(p.sec3 !== undefined ? p.sec3 : p.a3, 80);
+  if (!a1 || !a2 || !a3) {
+    return { ok: false, error: 'All three security answers (favFood, favColour, sec3) are required.' };
+  }
+
+  var salt = cap_(p.salt, 64) || Utilities.getUuid().replace(/-/g, '');
+  var h1 = sha256Hex_(salt + ':' + a1.toLowerCase());
+  var h2 = sha256Hex_(salt + ':' + a2.toLowerCase());
+  var h3 = sha256Hex_(salt + ':' + a3.toLowerCase());
+
+  var m = cols_(f.sh);
+  setCell_(f.sh, f.s._row, 'Salt', salt, m);
+  setCell_(f.sh, f.s._row, 'SecA1Hash', h1, m);
+  setCell_(f.sh, f.s._row, 'SecA2Hash', h2, m);
+  setCell_(f.sh, f.s._row, 'SecA3Hash', h3, m);
+
+  console.log('Updated security hashes for student ID: ' + f.s.ID);
+  return { ok: true, id: String(f.s.ID), name: String(f.s.Name || ''), updated: true };
+}
+
+/**
+ * Sets or resets Salt and SecA1Hash-SecA3Hash for an existing student from the Apps Script editor.
+ *
+ * @param {string} idOrMobile Student ID (e.g. 'S261209120646') or 10-digit mobile number.
+ * @param {string} favFood Answer to security question 1 (Favourite food).
+ * @param {string} favColour Answer to security question 2 (Favourite colour).
+ * @param {string} sec3 Answer to security question 3 (Best friend / favourite teacher).
+ * @returns {Object} Result object with { ok, id, name, updated } or { ok: false, error }.
+ */
+function adminSetStudentSecurity(idOrMobile, favFood, favColour, sec3) {
+  var raw = String(idOrMobile || '').trim();
+  if (!raw) throw new Error('Student ID or 10-digit mobile number is required.');
+
+  var lookupArg = /^S\d+/i.test(raw) ? { id: raw } : { mobile: raw };
+  var f = findStudent_(lookupArg);
+  if (!f) throw new Error('Student not found for identifier: ' + raw);
+
+  var a1 = cap_(favFood, 60);
+  var a2 = cap_(favColour, 40);
+  var a3 = cap_(sec3, 80);
+  if (!a1 || !a2 || !a3) {
+    throw new Error('All three security answers (favFood, favColour, sec3) are required.');
+  }
+
+  var salt = Utilities.getUuid().replace(/-/g, '');
+  var m = cols_(f.sh);
+  setCell_(f.sh, f.s._row, 'Salt', salt, m);
+  setCell_(f.sh, f.s._row, 'SecA1Hash', sha256Hex_(salt + ':' + a1.toLowerCase()), m);
+  setCell_(f.sh, f.s._row, 'SecA2Hash', sha256Hex_(salt + ':' + a2.toLowerCase()), m);
+  setCell_(f.sh, f.s._row, 'SecA3Hash', sha256Hex_(salt + ':' + a3.toLowerCase()), m);
+
+  console.log('Admin updated security hashes for student ID: ' + f.s.ID);
+  return { ok: true, id: String(f.s.ID), name: String(f.s.Name || ''), updated: true };
 }
 
 /* ---------- Free AI सुझाव और व्याख्या (Cache + Fallback) ---------- */
@@ -1256,7 +1418,7 @@ const CARE = [
 const TOPICS = [
   { k:'goal', q:'आपका सबसे बड़ा लक्ष्य क्या है?', ttl:30, f:'आपने बताया था: "{a}". क्या अब भी वही है?' },
   { k:'family', q:'घर में कौन-कौन हैं?', ttl:45, f:'आपने बताया था: "{a}". अब सब कैसे हैं?' },
-  { k:'routine', q:'आपकी दिनचर्या क्या है?', ttl:14, f:'पहले आपने बताया: "{a}". क्या बदला?' }
+  { k:'routine', q:'आपकी दिनचर्या क्या है?', ttl:14, f:'पहले आपने बताया था: "{a}". क्या बदला?' }
 ];
 
 function testStage2() {
